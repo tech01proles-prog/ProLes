@@ -422,7 +422,7 @@ internal fun Route.incomeRoutes() {
             }
 
             // Новые доходы отправляются адресатам из финансовых ролей,
-// а конкретную доставку каждому пользователю определяют его настройки.
+            // а конкретную доставку каждому пользователю определяют его настройки.
             val incomeRecipients = transaction {
                 UsersTable.selectAll()
                     .where { UsersTable.role inList incomeNotificationRoles }
@@ -436,10 +436,16 @@ internal fun Route.incomeRoutes() {
                     created.projectName.trim(),
                     created.subprojectName.trim()
                 ).filter { it.isNotBlank() }.joinToString(" / ")
+                val dateLabel = runCatching { KtLocalDate.parse(created.date) }
+                    .getOrNull()
+                    ?.let { date ->
+                        "%02d.%02d.%04d".format(date.dayOfMonth, date.monthNumber, date.year)
+                    }
+                    ?: created.date
                 val message = buildList {
                     add("$senderName: ${created.name.ifBlank { "Доход" }} — ${"%.2f".format(created.amount)} ${created.currency}")
                     if (projectLabel.isNotBlank()) add("Проект: $projectLabel")
-                    add("Дата: ${created.date}")
+                    add("Дата: $dateLabel")
                 }.joinToString("\n")
 
                 NotificationService.notifyUsers(
