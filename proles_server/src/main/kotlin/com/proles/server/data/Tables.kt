@@ -285,6 +285,7 @@ object NotificationPreferencesTable : UUIDTable("notification_preferences") {
     val vacationEnabled = bool("vacation_enabled").default(true)
     val dayoffEnabled = bool("dayoff_enabled").default(true)
     val expenseEnabled = bool("expense_enabled").default(true)
+    val incomeEnabled = bool("income_enabled").default(true)
     val payrollEnabled = bool("payroll_enabled").default(true)
     val ticketEnabled = bool("ticket_enabled").default(true)
     val tripVisibleToAll = bool("trip_visible_to_all").default(true)
