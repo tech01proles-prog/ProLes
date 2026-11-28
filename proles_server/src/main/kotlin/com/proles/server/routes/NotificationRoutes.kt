@@ -81,6 +81,7 @@ internal fun Route.notificationRoutes() {
                 "TICKET", "TICKET_CREATED" -> "ticket"
                 "TICKET_RECEIPT" -> "ticketReceipt"
                 "EXPENSE", "EXPENSE_CREATED", "EXPENSE_UPDATED" -> "expense"
+                "INCOME", "INCOME_CREATED", "INCOME_UPDATED" -> "income"
                 "PAYROLL", "SALARY" -> "payroll"
                 "CHAT", "CHAT_MESSAGE" -> "chatMessage"
                 "VACATION_DECISION" -> "vacationDecision"
