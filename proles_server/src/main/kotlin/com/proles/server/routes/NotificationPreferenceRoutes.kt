@@ -19,6 +19,7 @@ data class NotificationPreferencesResponseDto(
     val vacationEnabled: Boolean,
     val dayoffEnabled: Boolean,
     val expenseEnabled: Boolean,
+    val incomeEnabled: Boolean,
     val payrollEnabled: Boolean,
     val ticketEnabled: Boolean,
     val tripVisibleToAll: Boolean,
@@ -62,6 +63,7 @@ internal fun Route.notificationPreferenceRoutes() {
                 vacationEnabled = row?.get(NotificationPreferencesTable.vacationEnabled) ?: true,
                 dayoffEnabled = row?.get(NotificationPreferencesTable.dayoffEnabled) ?: true,
                 expenseEnabled = row?.get(NotificationPreferencesTable.expenseEnabled) ?: true,
+                incomeEnabled = row?.get(NotificationPreferencesTable.incomeEnabled) ?: true,
                 payrollEnabled = row?.get(NotificationPreferencesTable.payrollEnabled) ?: true,
                 ticketEnabled = row?.get(NotificationPreferencesTable.ticketEnabled) ?: true,
                 tripVisibleToAll = if (row?.get(NotificationPreferencesTable.privacyDefaultsConfigured) == true) row[NotificationPreferencesTable.tripVisibleToAll] else true,
@@ -93,6 +95,7 @@ internal fun Route.notificationPreferenceRoutes() {
                         it[vacationEnabled] = body["vacationEnabled"]?.toBoolean() ?: true
                         it[dayoffEnabled] = body["dayoffEnabled"]?.toBoolean() ?: true
                         it[expenseEnabled] = body["expenseEnabled"]?.toBoolean() ?: true
+                        it[incomeEnabled] = body["incomeEnabled"]?.toBoolean() ?: true
                         it[payrollEnabled] = body["payrollEnabled"]?.toBoolean() ?: true
                         it[ticketEnabled] = body["ticketEnabled"]?.toBoolean() ?: true
                         it[tripVisibleToAll] = body["tripVisibleToAll"]?.toBoolean() ?: true
@@ -112,6 +115,7 @@ internal fun Route.notificationPreferenceRoutes() {
                         it[vacationEnabled] = body["vacationEnabled"]?.toBoolean() ?: existing[vacationEnabled]
                         it[dayoffEnabled] = body["dayoffEnabled"]?.toBoolean() ?: existing[dayoffEnabled]
                         it[expenseEnabled] = body["expenseEnabled"]?.toBoolean() ?: existing[expenseEnabled]
+                        it[incomeEnabled] = body["incomeEnabled"]?.toBoolean() ?: existing[incomeEnabled]
                         it[payrollEnabled] = body["payrollEnabled"]?.toBoolean() ?: existing[payrollEnabled]
                         it[ticketEnabled] = body["ticketEnabled"]?.toBoolean() ?: existing[ticketEnabled]
                         it[tripVisibleToAll] = body["tripVisibleToAll"]?.toBoolean() ?: existing[tripVisibleToAll]
