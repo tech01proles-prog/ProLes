@@ -243,6 +243,8 @@ private fun NotificationTypeIcon(type: String) {
         "VACATION" -> Icons.Default.BeachAccess to Color(0xFF0277BD)
         "TRIP" -> Icons.Default.Train to Color(0xFF5C6BC0)
         "DAYOFF_WEEKDAY" -> Icons.Default.EventNote to Color(0xFFFF6F00)
+        "INCOME_CREATED" -> Icons.Default.AccountBalanceWallet to Color(0xFF059669)
+        // DAYOFF_WEEKDAY to Color(0xFFFF6F00)
         "GENERAL" -> Icons.Default.Notifications to MaterialTheme.colorScheme.primary
         else -> Icons.Default.Info to Color.Gray
     }
