@@ -312,6 +312,7 @@ data class NotificationPreferences(
     val vacationEnabled: Boolean = true,
     val dayoffEnabled: Boolean = true,
     val expenseEnabled: Boolean = true,
+    val incomeEnabled: Boolean = true,
     val payrollEnabled: Boolean = true,
     val ticketEnabled: Boolean = true,
     val tripVisibleToAll: Boolean = true,
