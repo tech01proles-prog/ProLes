@@ -1,10 +1,12 @@
 package com.proles.server.routes
 
+import com.proles.server.config.NotificationService
 import com.proles.server.config.PermissionMiddleware
 import com.proles.server.config.SessionManager
 import com.proles.server.data.IncomesTable
 import com.proles.server.data.ProjectsTable
 import com.proles.server.data.SubprojectsTable
+import com.proles.server.data.UsersTable
 import com.proles.server.model.IncomeDto
 import com.proles.server.model.Permission
 import io.ktor.http.HttpStatusCode
@@ -17,6 +19,7 @@ import org.jetbrains.exposed.sql.*
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.greaterEq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
+import org.jetbrains.exposed.sql.SqlExpressionBuilder.inList
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.util.UUID
 
@@ -102,6 +105,8 @@ private fun mapRowToIncomeDto(row: ResultRow): IncomeDto =
         subcategory = row[IncomesTable.subcategory],
         createdAt = row[IncomesTable.createdAt]
     )
+
+private val incomeNotificationRoles = setOf("superadmin", "admin", "director")
 
 private enum class IncomeDeleteResult {
     NOT_FOUND,
@@ -413,6 +418,38 @@ internal fun Route.incomeRoutes() {
                 return@post call.respond(
                     HttpStatusCode.BadRequest,
                     e.message ?: "Invalid income"
+                )
+            }
+
+            // Новые доходы отправляются адресатам из финансовых ролей,
+// а конкретную доставку каждому пользователю определяют его настройки.
+            val incomeRecipients = transaction {
+                UsersTable.selectAll()
+                    .where { UsersTable.role inList incomeNotificationRoles }
+                    .map { it[UsersTable.id].value }
+                    .filter { it != userId }
+            }
+
+            if (incomeRecipients.isNotEmpty()) {
+                val senderName = NotificationService.userDisplayName(userId)
+                val projectLabel = listOf(
+                    created.projectName.trim(),
+                    created.subprojectName.trim()
+                ).filter { it.isNotBlank() }.joinToString(" / ")
+                val message = buildList {
+                    add("$senderName: ${created.name.ifBlank { "Доход" }} — ${"%.2f".format(created.amount)} ${created.currency}")
+                    if (projectLabel.isNotBlank()) add("Проект: $projectLabel")
+                    add("Дата: ${created.date}")
+                }.joinToString("\n")
+
+                NotificationService.notifyUsers(
+                    targetUserIds = incomeRecipients,
+                    senderUserId = userId,
+                    type = "INCOME_CREATED",
+                    title = "💵 Новый доход",
+                    message = message,
+                    payload = """{"incomeId":"${created.id}","projectId":"${created.projectId.orEmpty()}"}""",
+                    preferenceKey = "income"
                 )
             }
 
