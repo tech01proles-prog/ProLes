@@ -10,6 +10,7 @@ const TYPE_STYLES: Record<string, { icon: string; color: string }> = {
   TRIP_UPDATE: { icon: '🔄', color: 'bg-orange-50 text-orange-700 border-orange-200' },
   DAYOFF_WEEKDAY: { icon: '🌞', color: 'bg-yellow-50 text-yellow-700 border-yellow-200' },
   EXPENSE: { icon: '💸', color: 'bg-red-50 text-red-700 border-red-200' },
+  INCOME_CREATED: { icon: '💵', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
   TICKET: { icon: '🎫', color: 'bg-green-50 text-green-700 border-green-200' },
   PAYROLL: { icon: '💰', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
 };
