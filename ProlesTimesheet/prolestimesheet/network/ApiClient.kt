@@ -205,6 +205,7 @@ data class NotificationPreferencesDto(
     val vacationEnabled: Boolean = true,
     val dayoffEnabled: Boolean = true,
     val expenseEnabled: Boolean = true,
+    val incomeEnabled: Boolean = true,
     val payrollEnabled: Boolean = true,
     val ticketEnabled: Boolean = true,
     val tripVisibleToAll: Boolean = true,
@@ -1095,6 +1096,7 @@ object ApiClient {
                 put("vacationEnabled", prefs.vacationEnabled.toString())
                 put("dayoffEnabled", prefs.dayoffEnabled.toString())
                 put("expenseEnabled", prefs.expenseEnabled.toString())
+                put("incomeEnabled", prefs.incomeEnabled.toString())
                 put("payrollEnabled", prefs.payrollEnabled.toString())
                 put("ticketEnabled", prefs.ticketEnabled.toString())
                 put("tripVisibleToAll", prefs.tripVisibleToAll.toString())
