@@ -86,6 +86,7 @@ fun NotificationSettingsScreen(
                 "vacationEnabled" to "🏖 Отпуска",
                 "dayoffEnabled" to "🌞 Выходные",
                 "expenseEnabled" to "💸 Расходы",
+                "incomeEnabled" to "💵 Доходы",
                 "payrollEnabled" to "💰 Зарплата",
                 "ticketEnabled" to "🎫 Билеты",
                 "tripChangeEnabled" to "🔄 Изменения поездок",
@@ -101,6 +102,7 @@ fun NotificationSettingsScreen(
                     "vacationEnabled" -> prefs.vacationEnabled
                     "dayoffEnabled" -> prefs.dayoffEnabled
                     "expenseEnabled" -> prefs.expenseEnabled
+                    "incomeEnabled" -> prefs.incomeEnabled
                     "payrollEnabled" -> prefs.payrollEnabled
                     "ticketEnabled" -> prefs.ticketEnabled
                     "tripChangeEnabled" -> prefs.tripChangeEnabled
@@ -121,6 +123,7 @@ fun NotificationSettingsScreen(
                                         "vacationEnabled" -> prefs.copy(vacationEnabled = value)
                                         "dayoffEnabled" -> prefs.copy(dayoffEnabled = value)
                                         "expenseEnabled" -> prefs.copy(expenseEnabled = value)
+                                        "incomeEnabled" -> prefs.copy(incomeEnabled = value)
                                         "payrollEnabled" -> prefs.copy(payrollEnabled = value)
                                         "ticketEnabled" -> prefs.copy(ticketEnabled = value)
                                         "tripChangeEnabled" -> prefs.copy(tripChangeEnabled = value)
