@@ -435,6 +435,7 @@ export interface NotificationPreferencesDto {
   vacationEnabled: boolean;
   dayoffEnabled: boolean;
   expenseEnabled: boolean;
+  incomeEnabled: boolean;
   payrollEnabled: boolean;
   ticketEnabled: boolean;
   tripVisibleToAll: boolean;
