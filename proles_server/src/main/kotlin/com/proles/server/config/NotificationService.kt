@@ -30,6 +30,7 @@ object NotificationService {
             "vacation" -> row?.get(NotificationPreferencesTable.vacationEnabled) ?: true
             "dayoff" -> row?.get(NotificationPreferencesTable.dayoffEnabled) ?: true
             "expense" -> row?.get(NotificationPreferencesTable.expenseEnabled) ?: true
+            "income" -> row?.get(NotificationPreferencesTable.incomeEnabled) ?: true
             "payroll" -> row?.get(NotificationPreferencesTable.payrollEnabled) ?: true
             "ticket" -> row?.get(NotificationPreferencesTable.ticketEnabled) ?: true
             "tripChange" -> row?.get(NotificationPreferencesTable.tripChangeEnabled) ?: true
@@ -523,6 +524,7 @@ object NotificationService {
             "VACATION_REQUEST", "VACATION_DECISION" -> "#ОТПУСК"
             "DAYOFF_WEEKDAY" -> "#ВЫХОДНОЙ"
             "EXPENSE_CREATED" -> "#РАСХОД"
+            "INCOME_CREATED" -> "#ДОХОД"
             "PAYROLL_UPDATED" -> "#ЗАРПЛАТА"
             "TICKET_RECEIPT" -> "#БИЛЕТ"
             "CHAT_MESSAGE" -> "#PROCHAT"
