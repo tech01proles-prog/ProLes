@@ -323,8 +323,8 @@ internal fun Route.payrollRoutes() {
                             description = row[SalaryComponentsTable.description],
                             effectiveFrom = row[SalaryComponentsTable.effectiveFrom].toString(),
                             effectiveTo = row[SalaryComponentsTable.effectiveTo]?.toString(),
-                            periodYear = componentYear,
-                            periodMonth = componentMonth,
+                            periodYear = row[SalaryComponentsTable.periodYear],
+                            periodMonth = row[SalaryComponentsTable.periodMonth],
                             sourceComponentId = row[SalaryComponentsTable.sourceComponentId]?.toString(),
                             renew = row[SalaryComponentsTable.renew],
                             isActive = row[SalaryComponentsTable.isActive]
