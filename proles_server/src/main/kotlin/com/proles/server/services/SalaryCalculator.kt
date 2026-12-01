@@ -69,8 +69,15 @@ object SalaryCalculator {
                 .filter { row ->
                     val componentYear = row[SalaryComponentsTable.periodYear]
                     val componentMonth = row[SalaryComponentsTable.periodMonth]
-                    val belongsToMonth = componentYear == null && componentMonth == null ||
+                    val belongsToMonth = if (componentYear == null && componentMonth == null) {
+                        SalaryComponentPeriodService.legacyComponentApplies(
+                            row[SalaryComponentsTable.type],
+                            year,
+                            month
+                        )
+                    } else {
                         componentYear == year && componentMonth == month
+                    }
                     val effectiveFrom = row[SalaryComponentsTable.effectiveFrom]
                     val effectiveTo = row[SalaryComponentsTable.effectiveTo]
                     belongsToMonth && effectiveFrom <= endDate &&

@@ -13,9 +13,23 @@ import java.util.UUID
 
 /**
  * Materializes month-specific snapshots of salary components.
- * Existing rows with NULL period remain legacy continuous components.
+ * Legacy rows keep their historical effective date range: hourly rates continue
+ * automatically, while other legacy components remain historical and are copied
+ * into the current month only through the explicit "copy previous month" action.
  */
 object SalaryComponentPeriodService {
+    // Rollout month for the month-scoped component model. Keep this fixed so a
+    // later calendar rollover cannot silently change historical payroll results.
+    private val legacyCutoverMonth = YearMonth.of(2026, 12)
+
+    /**
+     * Legacy hourly rates continue automatically. Other legacy components are
+     * historical-only through the month before the rollout and must be copied
+     * into December 2026 or a later month explicitly.
+     */
+    fun legacyComponentApplies(type: String, year: Int, month: Int): Boolean =
+        type == "HOURLY" || YearMonth.of(year, month) < legacyCutoverMonth
+
     fun ensureMonth(userId: UUID, year: Int, month: Int) {
         require(month in 1..12) { "Month must be 1..12" }
         transaction { ensureMonthInTransaction(userId, year, month) }
@@ -27,14 +41,33 @@ object SalaryComponentPeriodService {
             ensureMonthInTransaction(userId, year, month)
             val target = YearMonth.of(year, month)
             val previous = target.minusMonths(1)
+            val previousStart = LocalDate(previous.year, previous.monthValue, 1)
+            val previousEnd = LocalDate(
+                previous.year,
+                previous.monthValue,
+                java.time.YearMonth.of(previous.year, previous.monthValue).lengthOfMonth()
+            )
             val previousRows = SalaryComponentsTable.selectAll()
-                .where {
-                    (SalaryComponentsTable.userId eq userId) and
-                        (SalaryComponentsTable.periodYear eq previous.year) and
-                        (SalaryComponentsTable.periodMonth eq previous.monthValue) and
-                        (SalaryComponentsTable.isActive eq true)
-                }
+                .where { SalaryComponentsTable.userId eq userId }
                 .toList()
+                .filter { row ->
+                    if (!row[SalaryComponentsTable.isActive]) return@filter false
+                    val componentYear = row[SalaryComponentsTable.periodYear]
+                    val componentMonth = row[SalaryComponentsTable.periodMonth]
+                    if (componentYear != null && componentMonth != null) {
+                        componentYear == previous.year && componentMonth == previous.monthValue
+                    } else if (componentYear == null && componentMonth == null) {
+                        val type = row[SalaryComponentsTable.type]
+                        val effectiveFrom = row[SalaryComponentsTable.effectiveFrom]
+                        val effectiveTo = row[SalaryComponentsTable.effectiveTo]
+                        type != "HOURLY" &&
+                            legacyComponentApplies(type, previous.year, previous.monthValue) &&
+                            effectiveFrom <= previousEnd &&
+                            (effectiveTo == null || effectiveTo >= previousStart)
+                    } else {
+                        false
+                    }
+                }
 
             var copied = 0
             previousRows.forEach { source ->

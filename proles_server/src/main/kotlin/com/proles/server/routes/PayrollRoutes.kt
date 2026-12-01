@@ -294,7 +294,12 @@ internal fun Route.payrollRoutes() {
                         val componentYear = row[SalaryComponentsTable.periodYear]
                         val componentMonth = row[SalaryComponentsTable.periodMonth]
                         val isLegacy = componentYear == null && componentMonth == null
-                        val belongsToMonth = isLegacy || (componentYear == year && componentMonth == month)
+                        val type = row[SalaryComponentsTable.type]
+                        val belongsToMonth = if (isLegacy) {
+                            SalaryComponentPeriodService.legacyComponentApplies(type, year, month)
+                        } else {
+                            componentYear == year && componentMonth == month
+                        }
                         val from = row[SalaryComponentsTable.effectiveFrom]
                         val to = row[SalaryComponentsTable.effectiveTo]
                         belongsToMonth && from <= monthEnd && (to == null || to >= monthStart)
