@@ -45,7 +45,7 @@ const hasActualReceipt = (expense: ExpenseDto) =>
   Number(expense.receiptCount || 0) > 0 || Boolean(expense.hasReceiptPhoto);
 
 const mergeById = <T extends { id: string }>(current: T[], incoming: T[]): T[] => {
-  const merged = new Map(current.map((item) => [item.id, item]));
+  const merged = new Map<string, T>(current.map((item): [string, T] => [item.id, item]));
   incoming.forEach((item) => merged.set(item.id, item));
   return Array.from(merged.values());
 };
@@ -257,7 +257,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
 
   const loadData = useCallback(async (forceRefresh = false) => {
     if (!user || !dateFrom || !dateTo || dateFrom > dateTo) {
-      setLoading(false);
+      setLoading(activeRangeLoadsRef.current > 0);
       return;
     }
 
