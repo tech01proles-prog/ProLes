@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import api from '../api/client';
@@ -43,6 +43,12 @@ const isPerDiem = (entry: CombinedEntry) =>
   entry.type === 'EXPENSE' && PER_DIEM_TYPES.has(entry.subcategory || '');
 const hasActualReceipt = (expense: ExpenseDto) =>
   Number(expense.receiptCount || 0) > 0 || Boolean(expense.hasReceiptPhoto);
+
+const mergeById = <T extends { id: string }>(current: T[], incoming: T[]): T[] => {
+  const merged = new Map(current.map((item) => [item.id, item]));
+  incoming.forEach((item) => merged.set(item.id, item));
+  return Array.from(merged.values());
+};
 
 const isHouseholdExpense = (entry: CombinedEntry) => {
   if (entry.type !== 'EXPENSE') return false;
@@ -135,6 +141,9 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [users, setUsers] = useState<UserDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const loadedRangeKeysRef = useRef(new Set<string>());
+  const inFlightRangeCountsRef = useRef(new Map<string, number>());
+  const activeRangeLoadsRef = useRef(0);
   const [showForm, setShowForm] = useState(false);
   const [formType, setFormType] = useState<'INCOME' | 'EXPENSE'>('INCOME');
 
@@ -224,38 +233,112 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
     }
   }, []);
 
+  useEffect(() => {
+    let active = true;
+
+    const loadReferenceData = async () => {
+      const [projectsResult, usersResult] = await Promise.allSettled([
+        api.get<ProjectDto[]>('/projects'),
+        canViewAll ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] as UserDto[] }),
+      ]);
+
+      if (!active) return;
+      if (projectsResult.status === 'fulfilled') {
+        setProjects(projectsResult.value.data.filter((project) => project.isActive));
+      }
+      if (usersResult.status === 'fulfilled') {
+        setUsers(usersResult.value.data);
+      }
+    };
+
+    void loadReferenceData();
+    return () => { active = false; };
+  }, [canViewAll]);
+
+  const loadData = useCallback(async (forceRefresh = false) => {
+    if (!user || !dateFrom || !dateTo || dateFrom > dateTo) {
+      setLoading(false);
+      return;
+    }
+
+    // Ключ включает сотрудника, права доступа и диапазон. Ранее загруженные
+    // диапазоны остаются в памяти, а одинаковый диапазон повторно не запрашивается.
+    const rangeKey = `${user.id}:${canViewAll ? 'all' : 'self'}:${dateFrom}:${dateTo}`;
+    if (!forceRefresh && loadedRangeKeysRef.current.has(rangeKey)) return;
+
+    const inFlightCount = inFlightRangeCountsRef.current.get(rangeKey) || 0;
+    if (!forceRefresh && inFlightCount > 0) return;
+    if (forceRefresh) loadedRangeKeysRef.current.delete(rangeKey);
+
+    inFlightRangeCountsRef.current.set(rangeKey, inFlightCount + 1);
+    activeRangeLoadsRef.current += 1;
+    setLoading(true);
+
+    try {
+      const params = { dateFrom, dateTo };
+      const [myIncRes, allIncRes, myExpRes, allExpRes] = await Promise.allSettled([
+        api.get<IncomeDto[]>('/incomes', { params: { ...params, userId: user.id } }),
+        canViewAll
+          ? api.get<IncomeDto[]>('/incomes/all', { params })
+          : Promise.resolve({ data: [] as IncomeDto[] }),
+        api.get<ExpenseDto[]>('/expenses', { params: { ...params, userId: user.id } }),
+        canViewAll
+          ? api.get<ExpenseDto[]>('/expenses/all', { params })
+          : Promise.resolve({ data: [] as ExpenseDto[] }),
+      ]);
+
+      let rangeLoaded = true;
+      if (myIncRes.status === 'fulfilled') {
+        setMyIncomes((current) => mergeById(current, myIncRes.value.data));
+      } else {
+        rangeLoaded = false;
+        console.error('Не удалось загрузить доходы за период:', myIncRes.reason);
+      }
+
+      if (allIncRes.status === 'fulfilled') {
+        if (canViewAll) setAllIncomes((current) => mergeById(current, allIncRes.value.data));
+      } else {
+        rangeLoaded = false;
+        console.error('Не удалось загрузить доходы сотрудников за период:', allIncRes.reason);
+      }
+
+      if (myExpRes.status === 'fulfilled') {
+        setMyExpenses((current) => mergeById(current, myExpRes.value.data));
+      } else {
+        rangeLoaded = false;
+        console.error('Не удалось загрузить расходы за период:', myExpRes.reason);
+      }
+
+      if (allExpRes.status === 'fulfilled') {
+        if (canViewAll) setAllExpenses((current) => mergeById(current, allExpRes.value.data));
+      } else {
+        rangeLoaded = false;
+        console.error('Не удалось загрузить расходы сотрудников за период:', allExpRes.reason);
+      }
+
+      if (rangeLoaded) loadedRangeKeysRef.current.add(rangeKey);
+    } finally {
+      const remainingForRange = (inFlightRangeCountsRef.current.get(rangeKey) || 1) - 1;
+      if (remainingForRange <= 0) inFlightRangeCountsRef.current.delete(rangeKey);
+      else inFlightRangeCountsRef.current.set(rangeKey, remainingForRange);
+
+      activeRangeLoadsRef.current = Math.max(0, activeRangeLoadsRef.current - 1);
+      setLoading(activeRangeLoadsRef.current > 0);
+    }
+  }, [user, canViewAll, dateFrom, dateTo]);
+
+  useEffect(() => { void loadData(); }, [loadData]);
+
   const removeReceipt = useCallback(async (receiptId: string) => {
     if (!confirm('Удалить этот чек?')) return;
     try {
       await api.delete('/expenses/receipt', { params: { receiptId } });
       if (receiptViewerExpenseId) await loadReceipts(receiptViewerExpenseId);
-      await loadData();
+      await loadData(true);
     } catch {
       alert('Не удалось удалить чек');
     }
-  }, [receiptViewerExpenseId, loadReceipts]);
-
-  const loadData = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    const [myIncRes, allIncRes, myExpRes, allExpRes, projRes, usersRes] = await Promise.allSettled([
-      api.get<IncomeDto[]>(`/incomes?userId=${user.id}`),
-      canViewAll ? api.get<IncomeDto[]>('/incomes/all') : Promise.resolve({ data: [] }),
-      api.get<ExpenseDto[]>(`/expenses?userId=${user.id}`),
-      canViewAll ? api.get<ExpenseDto[]>('/expenses/all') : Promise.resolve({ data: [] }),
-      api.get<ProjectDto[]>('/projects'),
-      canViewAll ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] }),
-    ]);
-    setMyIncomes(myIncRes.status === 'fulfilled' ? myIncRes.value.data : []);
-    setAllIncomes(allIncRes.status === 'fulfilled' ? allIncRes.value.data : []);
-    setMyExpenses(myExpRes.status === 'fulfilled' ? myExpRes.value.data : []);
-    setAllExpenses(allExpRes.status === 'fulfilled' ? allExpRes.value.data : []);
-    setProjects(projRes.status === 'fulfilled' ? projRes.value.data.filter(p => p.isActive) : []);
-    setUsers(usersRes.status === 'fulfilled' ? usersRes.value.data : []);
-    setLoading(false);
-  }, [user, canViewAll]);
-
-  useEffect(() => { loadData(); }, [loadData]);
+  }, [receiptViewerExpenseId, loadReceipts, loadData]);
 
   useEffect(() => {
     if (!form.projectId) {
@@ -289,8 +372,9 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
 
   const incomes = effectiveScope === 'all' ? allIncomes : myIncomes;
   const expenses = effectiveScope === 'all' ? allExpenses : myExpenses;
-  const myCount = myIncomes.length + myExpenses.length;
-  const allCount = allIncomes.length + allExpenses.length;
+  const isInSelectedPeriod = (entry: { date: string }) => entry.date >= dateFrom && entry.date <= dateTo;
+  const myCount = myIncomes.filter(isInSelectedPeriod).length + myExpenses.filter(isInSelectedPeriod).length;
+  const allCount = allIncomes.filter(isInSelectedPeriod).length + allExpenses.filter(isInSelectedPeriod).length;
 
   // Объединяем доходы и расходы в одну таблицу
   const combinedEntries: CombinedEntry[] = [
@@ -494,7 +578,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
         category: 'WITH_RECEIPT',
         expenseScope: directorMode ? 'DIRECTOR' : 'GENERAL',
       }));
-      await loadData();
+      await loadData(true);
     } catch {
       alert(`Ошибка создания ${formType === 'INCOME' ? 'дохода' : 'расхода'} или загрузки чеков`);
     } finally {
@@ -510,7 +594,14 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       if (!confirm('Удалить расход?')) return;
       await api.delete('/expenses', { params: { expenseId: id } });
     }
-    await loadData();
+    if (type === 'INCOME') {
+      setMyIncomes((current) => current.filter((entry) => entry.id !== id));
+      setAllIncomes((current) => current.filter((entry) => entry.id !== id));
+    } else {
+      setMyExpenses((current) => current.filter((entry) => entry.id !== id));
+      setAllExpenses((current) => current.filter((entry) => entry.id !== id));
+    }
+    await loadData(true);
   };
 
   const applyReportPreset = (preset: ReportPreset) => {
@@ -1275,7 +1366,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
                                   await uploadFilesToExpense(receipt.expenseId, [file]);
                                   await api.delete('/expenses/receipt', { params: { receiptId: receipt.id } });
                                   await loadReceipts(receipt.expenseId);
-                                  await loadData();
+                                  await loadData(true);
                                 } catch {
                                   alert('Не удалось заменить чек');
                                 } finally {
@@ -1306,7 +1397,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
                       try {
                         await uploadFilesToExpense(receiptViewerExpenseId, files);
                         await loadReceipts(receiptViewerExpenseId);
-                        await loadData();
+                        await loadData(true);
                       } catch {
                         alert('Не удалось загрузить один или несколько файлов');
                       } finally {
