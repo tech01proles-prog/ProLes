@@ -5,6 +5,7 @@ import com.proles.server.config.PermissionMiddleware
 import com.proles.server.data.*
 import com.proles.server.model.ExpenseDto
 import com.proles.server.model.Permission
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.*
 import io.ktor.server.request.*
@@ -442,17 +443,78 @@ internal fun Route.expenseRoutes() {
                     .where { ExpenseReceiptsTable.expenseId eq expenseUuid }
                     .orderBy(ExpenseReceiptsTable.uploadedAt to SortOrder.ASC)
                     .map { row ->
-                        val url = row[ExpenseReceiptsTable.imageUrl]
+                        val storedUrl = row[ExpenseReceiptsTable.imageUrl]
+                        val receiptId = row[ExpenseReceiptsTable.id].value
                         ExpenseReceiptDto(
-                            id = row[ExpenseReceiptsTable.id].value.toString(),
+                            id = receiptId.toString(),
                             expenseId = expenseUuid.toString(),
-                            url = url,
-                            fileName = url.substringAfterLast('/'),
+                            url = "/api/v1/expenses/$expenseUuid/receipts/$receiptId",
+                            fileName = storedUrl.substringAfterLast('/'),
                             uploadedAt = row[ExpenseReceiptsTable.uploadedAt]
                         )
                     }
             }
             call.respond(HttpStatusCode.OK, receipts)
+        }
+
+        // Protected receipt download/preview endpoint.
+        get("/{expenseId}/receipts/{receiptId}") {
+            val session = call.checkSession() ?: return@get
+            val expenseId = call.parameters["expenseId"].toUuidOrNull()
+                ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid expenseId")
+            val receiptId = call.parameters["receiptId"].toUuidOrNull()
+                ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid receiptId")
+
+            val receiptAndExpense = transaction {
+                val receipt = ExpenseReceiptsTable.selectAll()
+                    .where { ExpenseReceiptsTable.id eq receiptId }
+                    .singleOrNull() ?: return@transaction null
+                if (receipt[ExpenseReceiptsTable.expenseId].value != expenseId) {
+                    return@transaction null
+                }
+                val expense = ExpensesTable.selectAll()
+                    .where { ExpensesTable.id eq expenseId }
+                    .singleOrNull() ?: return@transaction null
+                receipt to expense
+            } ?: return@get call.respond(HttpStatusCode.NotFound, "Receipt not found")
+
+            val receipt = receiptAndExpense.first
+            val expense = receiptAndExpense.second
+            if (expense[ExpensesTable.deletedAt] != null) {
+                return@get call.respond(HttpStatusCode.NotFound, "Receipt not found")
+            }
+
+            val canViewDirectorExpense = session.role in directorExpenseRoles
+            if (expense[ExpensesTable.expenseScope] == "DIRECTOR" && !canViewDirectorExpense) {
+                return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
+            }
+            if (expense[ExpensesTable.userId].value != session.userId && !canViewDirectorExpense) {
+                return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
+            }
+
+            val storedPath = receipt[ExpenseReceiptsTable.imageUrl].removePrefix("/")
+            val uploadsRoot = java.io.File("uploads").canonicalFile
+            val file = java.io.File(uploadsRoot, storedPath.removePrefix("uploads/")).canonicalFile
+            if (!file.toPath().startsWith(uploadsRoot.toPath()) || !file.isFile) {
+                return@get call.respond(HttpStatusCode.NotFound, "Receipt file not found")
+            }
+
+            val contentType = when (file.extension.lowercase()) {
+                "pdf" -> "application/pdf"
+                "png" -> "image/png"
+                "gif" -> "image/gif"
+                "webp" -> "image/webp"
+                "heic" -> "image/heic"
+                "heif" -> "image/heif"
+                "jpg", "jpeg" -> "image/jpeg"
+                else -> "application/octet-stream"
+            }
+            call.response.header(HttpHeaders.ContentType, contentType)
+            call.response.header(HttpHeaders.CacheControl, "private, no-store")
+            call.response.header(HttpHeaders.ContentDisposition, "inline; filename=\"${file.name}\"")
+            call.respondOutputStream {
+                file.inputStream().use { input -> input.copyTo(this) }
+            }
         }
 
         delete("/receipt") {

@@ -1,6 +1,7 @@
 package com.proles.server
 
 import com.proles.server.config.DatabaseFactory
+import com.proles.server.config.SessionManager
 import com.proles.server.config.EmailService
 import com.proles.server.routes.authRoutes
 import com.proles.server.routes.dataRoutes
@@ -49,10 +50,14 @@ fun Application.module() {
     // 🆕 Инициализация Email сервиса (читает из переменных окружения)
     EmailService.init()
 
+    val databasePassword = System.getenv("DB_PASS")
+        ?.takeIf { it.isNotBlank() }
+        ?: error("DB_PASS environment variable is required; set it in the server environment")
+
     DatabaseFactory.init(
         url = System.getenv("DB_URL") ?: "jdbc:postgresql://db:5432/prolescompany_db",
         user = System.getenv("DB_USER") ?: "proles_user",
-        password = System.getenv("DB_PASS") ?: "admin"
+        password = databasePassword
     )
 
     transaction {
@@ -254,7 +259,48 @@ fun Application.module() {
 
 
     routing {
-        staticFiles("/uploads", java.io.File("uploads"))
+        // Legacy receipt URLs remain available only after authentication and
+        // ownership/scope checks. Other uploaded files use their dedicated protected APIs.
+        get("/uploads/{filePath...}") {
+            val session = SessionManager.validate(call.request.headers["X-Session-Token"])
+                ?: return@get call.respond(HttpStatusCode.Unauthorized, "Session expired")
+
+            val relativePath = call.parameters.getAll("filePath")?.joinToString("/")
+                ?.takeIf { it.isNotBlank() }
+                ?: return@get call.respond(HttpStatusCode.NotFound)
+
+            val storageUrl = "/uploads/$relativePath"
+            val receiptAndExpense = transaction {
+                val receipt = ExpenseReceiptsTable.selectAll()
+                    .where { ExpenseReceiptsTable.imageUrl eq storageUrl }
+                    .singleOrNull() ?: return@transaction null
+                val expense = ExpensesTable.selectAll()
+                    .where { ExpensesTable.id eq receipt[ExpenseReceiptsTable.expenseId].value }
+                    .singleOrNull() ?: return@transaction null
+                receipt to expense
+            } ?: return@get call.respond(HttpStatusCode.NotFound)
+
+            val expense = receiptAndExpense.second
+            if (expense[ExpensesTable.deletedAt] != null) {
+                return@get call.respond(HttpStatusCode.NotFound)
+            }
+            val roleCanViewDirectorExpenses = session.role in setOf("superadmin", "admin", "director")
+            if (expense[ExpensesTable.expenseScope] == "DIRECTOR" && !roleCanViewDirectorExpenses) {
+                return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
+            }
+            if (expense[ExpensesTable.userId].value != session.userId && !roleCanViewDirectorExpenses) {
+                return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
+            }
+
+            val uploadsRoot = File("uploads").canonicalFile
+            val file = File(uploadsRoot, relativePath).canonicalFile
+            if (!file.toPath().startsWith(uploadsRoot.toPath()) || !file.isFile) {
+                return@get call.respond(HttpStatusCode.NotFound)
+            }
+            call.response.header(HttpHeaders.CacheControl, "private, no-store")
+            call.respondFile(file)
+        }
+
         get("/health") {
             call.respondText("{ \"status\": \"ok\", \"timestamp\": ${System.currentTimeMillis()} }")
         }

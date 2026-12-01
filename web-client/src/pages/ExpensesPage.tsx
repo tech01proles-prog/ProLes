@@ -212,7 +212,14 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
         '/expenses/receipts',
         { params: { expenseId } },
       );
-      setReceiptViewerItems(res.data);
+      const previews = await Promise.all(res.data.map(async (receipt) => {
+        const fileResponse = await api.get(
+          `/expenses/${receipt.expenseId}/receipts/${receipt.id}`,
+          { responseType: 'blob' },
+        );
+        return { ...receipt, url: URL.createObjectURL(fileResponse.data) };
+      }));
+      setReceiptViewerItems(previews);
       setReceiptViewerExpenseId(expenseId);
     } catch {
       alert('Не удалось загрузить прикреплённые чеки');
@@ -220,6 +227,14 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       setReceiptLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    return () => {
+      receiptViewerItems.forEach((receipt) => {
+        if (receipt.url.startsWith('blob:')) URL.revokeObjectURL(receipt.url);
+      });
+    };
+  }, [receiptViewerItems]);
 
   const uploadFilesToExpense = useCallback(async (expenseId: string, files: File[]) => {
     for (const file of files) {

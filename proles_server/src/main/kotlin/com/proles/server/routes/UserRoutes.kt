@@ -140,10 +140,12 @@ internal fun Route.userRoutes() {
                 call.respond(HttpStatusCode.BadRequest, "Invalid JSON"); return@put
             }
             val userId = UUID.fromString(user.id)
-            val updated = transaction {
+            val updateResult = transaction {
                 val existing = UsersTable.selectAll().where { UsersTable.id eq userId }.single()
-                val hash = if (user.newPassword.isNullOrBlank()) existing[UsersTable.passwordHash]
-                else BCrypt.withDefaults().hashToString(12, user.newPassword.toCharArray())
+                val roleChanged = existing[UsersTable.role] != user.role
+                val passwordChanged = !user.newPassword.isNullOrBlank()
+                val hash = if (!passwordChanged) existing[UsersTable.passwordHash]
+                else BCrypt.withDefaults().hashToString(12, user.newPassword!!.toCharArray())
                 UsersTable.update({ UsersTable.id eq userId }) {
                     it[login] = user.login
                     it[email] = user.email
@@ -167,9 +169,14 @@ internal fun Route.userRoutes() {
                         runCatching { KtLocalDate.parse(it) }.getOrNull()
                     }
                 }
-                user
+                user to (roleChanged || passwordChanged)
             }
-            call.respond(HttpStatusCode.OK, updated)
+            if (updateResult.second) {
+                // Invalidate all devices after a role/password change.
+                SessionManager.invalidateAllForUser(userId)
+            }
+            com.proles.server.config.PermissionMiddleware.invalidateUserCache(userId)
+            call.respond(HttpStatusCode.OK, updateResult.first)
         }
 
         // 🗑 Удаление сотрудника (только для имеющих право employees.delete)
