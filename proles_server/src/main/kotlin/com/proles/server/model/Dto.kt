@@ -353,6 +353,10 @@ data class SalaryComponentDto(
     val description: String = "",
     val effectiveFrom: String = "",
     val effectiveTo: String? = null,
+    val periodYear: Int? = null,
+    val periodMonth: Int? = null,
+    val sourceComponentId: String? = null,
+    val renew: Boolean = false,
     val isActive: Boolean = true
 )
 

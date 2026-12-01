@@ -193,6 +193,23 @@ fun Application.module() {
         // Обновляем только значение типа — сами расходы, суммы и связи не затрагиваются.
         exec("UPDATE expenses SET type = 'PER_DIEM' WHERE LOWER(type) IN ('per_diem', 'perdiem')")
 
+        // Помесячная история компонентов зарплаты. NULL-период сохраняет legacy-компоненты
+        // с непрерывным действием от effective_from для обратной совместимости.
+        exec("""
+            ALTER TABLE salary_components
+                ADD COLUMN IF NOT EXISTS period_year INTEGER,
+                ADD COLUMN IF NOT EXISTS period_month INTEGER,
+                ADD COLUMN IF NOT EXISTS source_component_id UUID,
+                ADD COLUMN IF NOT EXISTS renew BOOLEAN NOT NULL DEFAULT FALSE
+        """.trimIndent())
+        exec("""
+            CREATE UNIQUE INDEX IF NOT EXISTS salary_components_source_period_uidx
+            ON salary_components(source_component_id, period_year, period_month)
+            WHERE source_component_id IS NOT NULL
+              AND period_year IS NOT NULL
+              AND period_month IS NOT NULL
+        """.trimIndent())
+
         // 🔥 Инициализируем дефолтные роли
         initDefaultRoles()
         ensureCompanyUser()

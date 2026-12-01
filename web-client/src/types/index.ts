@@ -243,6 +243,10 @@ export interface SalaryComponentDto {
   description: string;
   effectiveFrom: string;
   effectiveTo: string | null;
+  periodYear: number | null;
+  periodMonth: number | null;
+  sourceComponentId: string | null;
+  renew: boolean;
   isActive: boolean;
 }
 

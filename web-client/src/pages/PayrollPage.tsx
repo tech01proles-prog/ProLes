@@ -86,6 +86,10 @@ export function PayrollPage() {
     ratePerUnit: '',
     description: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
+    effectiveTo: '',
+    periodYear: new Date().getFullYear(),
+    periodMonth: new Date().getMonth() + 1,
+    renew: false,
   });
   const formSubprojects = useMemo<SubprojectDto[]>(() => allProjects.find((project) => project.id === form.projectId)?.subprojects?.filter((subproject) => subproject.isActive) || [], [allProjects, form.projectId]);
   const [loading, setLoading] = useState(true);
@@ -118,7 +122,7 @@ export function PayrollPage() {
     }
   }, [exportPeriod.month, exportPeriod.year]);
 
-  const loadEmployeeComponents = useCallback(async (employeeId: string) => {
+  const loadEmployeeComponents = useCallback(async (employeeId: string, year: number, month: number) => {
     if (!employeeId) {
       setEmployeeComponents([]);
       setEmployeeBreakdown(null);
@@ -127,7 +131,9 @@ export function PayrollPage() {
     }
     setEmployeeLoading(true);
     try {
-      const { data } = await api.get<SalaryComponentDto[]>(`/payroll/components/${employeeId}`);
+      const { data } = await api.get<SalaryComponentDto[]>(`/payroll/components/${employeeId}`, {
+        params: { year, month },
+      });
       setEmployeeComponents(data || []);
       setEmployeeBreakdown(null);
     } catch (err) {
@@ -200,7 +206,7 @@ export function PayrollPage() {
 
     try {
       const [compRes, recRes] = await Promise.allSettled([
-        api.get<SalaryComponentDto[]>(`/payroll/components/${user.id}`),
+        api.get<SalaryComponentDto[]>(`/payroll/components/${user.id}`, { params: { year: calcPeriod.year, month: calcPeriod.month } }),
         api.get<SalaryRecordDto[]>('/payroll/records'),
       ]);
       setMyComponents(compRes.status === 'fulfilled' ? compRes.value.data : []);
@@ -213,7 +219,7 @@ export function PayrollPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, isAdmin, canManageEmployeePayroll]);
+  }, [user, isAdmin, canManageEmployeePayroll, calcPeriod.year, calcPeriod.month]);
 
   const loadAdminData = useCallback(async () => {
     if (!isAdmin && !canManageEmployeePayroll) return;
@@ -248,6 +254,12 @@ export function PayrollPage() {
     if (selectedEmployeeId) loadEmployeeHours(selectedEmployeeId);
   }, [selectedEmployeeId, exportPeriod.year, exportPeriod.month, loadEmployeeHours]);
 
+  useEffect(() => {
+    if (selectedEmployeeId) {
+      void loadEmployeeComponents(selectedEmployeeId, exportPeriod.year, exportPeriod.month);
+    }
+  }, [selectedEmployeeId, exportPeriod.year, exportPeriod.month, loadEmployeeComponents]);
+
   const handleCalculate = async () => {
     if (!user) return;
     setCalculating(true);
@@ -280,6 +292,18 @@ export function PayrollPage() {
     }
   };
 
+  const openNewComponent = (targetUserId: string, year: number, month: number) => {
+    const effectiveFrom = `${year}-${String(month).padStart(2, '0')}-01`;
+    setEditingComponentId(null);
+    setEditingForUserId(targetUserId);
+    setForm({
+      type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
+      ratePerHour: '', ratePerUnit: '', description: '',
+      effectiveFrom, effectiveTo: '', periodYear: year, periodMonth: month, renew: false,
+    });
+    setShowForm(true);
+  };
+
   const handleAddComponent = async () => {
     const targetUserId = editingForUserId || user?.id;
     if (!targetUserId) return;
@@ -307,7 +331,10 @@ export function PayrollPage() {
         ratePerUnit: form.ratePerUnit ? parseFloat(form.ratePerUnit) : null,
         description: form.description,
         effectiveFrom: form.effectiveFrom,
-        effectiveTo: null,
+        effectiveTo: form.effectiveTo || null,
+        periodYear: form.periodYear,
+        periodMonth: form.periodMonth,
+        renew: form.type === 'HOURLY' || form.renew,
         isActive: true,
       };
       
@@ -322,10 +349,16 @@ export function PayrollPage() {
       setShowForm(false);
       setEditingComponentId(null);
       setEditingForUserId(null);
-      setForm({ type: 'HOURLY', amount: '', projectId: '', subprojectId: '', ratePerHour: '', ratePerUnit: '', description: '', effectiveFrom: new Date().toISOString().slice(0, 10) });
+      const resetDate = `${form.periodYear}-${String(form.periodMonth).padStart(2, '0')}-01`;
+      setForm({
+        type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
+        ratePerHour: '', ratePerUnit: '', description: '',
+        effectiveFrom: resetDate, effectiveTo: '', periodYear: form.periodYear,
+        periodMonth: form.periodMonth, renew: false,
+      });
       if (tab === 'my') await loadMyData();
       else await loadAdminData();
-      if (selectedEmployeeId) await loadEmployeeComponents(selectedEmployeeId);
+      if (selectedEmployeeId) await loadEmployeeComponents(selectedEmployeeId, exportPeriod.year, exportPeriod.month);
       addToast(`Компонент зарплаты "${COMPONENT_TYPES[payload.type].label}" успешно ${editingComponentId ? 'обновлен' : 'добавлен'}`, 'success');
     } catch (err) {
       addToast('Ошибка сохранения компонента зарплаты', 'error');
@@ -335,6 +368,16 @@ export function PayrollPage() {
   };
 
   const handleEditComponent = (component: SalaryComponentDto) => {
+    const selected = tab === 'all' ? exportPeriod : calcPeriod;
+    const periodYear = component.periodYear ?? selected.year;
+    const periodMonth = component.periodMonth ?? selected.month;
+    const monthStart = `${periodYear}-${String(periodMonth).padStart(2, '0')}-01`;
+    const componentIsLegacy = component.periodYear == null;
+    const effectiveFrom = componentIsLegacy && component.effectiveFrom < monthStart
+      ? monthStart
+      : component.effectiveFrom;
+    const effectiveTo = component.effectiveTo || '';
+
     setEditingComponentId(component.id);
     setEditingForUserId(component.userId);
     setForm({
@@ -345,18 +388,51 @@ export function PayrollPage() {
       ratePerHour: component.ratePerHour?.toString() || '',
       ratePerUnit: component.ratePerUnit?.toString() || '',
       description: component.description,
-      effectiveFrom: component.effectiveFrom,
+      effectiveFrom,
+      effectiveTo,
+      periodYear,
+      periodMonth,
+      renew: component.renew,
     });
     setShowForm(true);
   };
 
-  const handleDeleteComponent = async (id: string) => {
-    if (!confirm('Удалить компонент?')) return;
-    await api.delete(`/payroll/components/${id}`);
-    if (tab === 'my') await loadMyData();
-    else await loadAdminData();
-    if (selectedEmployeeId) await loadEmployeeComponents(selectedEmployeeId);
-    addToast('Компонент зарплаты успешно удален', 'success');
+  const handleDeleteComponent = async (component: SalaryComponentDto) => {
+    if (!confirm('Удалить компонент только в выбранном месяце? Прошлые месяцы останутся без изменений.')) return;
+    const selected = tab === 'all' ? exportPeriod : calcPeriod;
+    const year = component.periodYear ?? selected.year;
+    const month = component.periodMonth ?? selected.month;
+    try {
+      await api.delete(`/payroll/components/${component.id}`, { params: { year, month } });
+      if (tab === 'my') await loadMyData();
+      else await loadAdminData();
+      if (selectedEmployeeId) await loadEmployeeComponents(selectedEmployeeId, exportPeriod.year, exportPeriod.month);
+      addToast('Компонент отключён в выбранном месяце; предыдущая история сохранена', 'success');
+    } catch (err) {
+      addToast('Не удалось удалить компонент зарплаты', 'error');
+    }
+  };
+
+  const handleCopyPreviousMonth = async (targetUserId: string, year: number, month: number) => {
+    if (!targetUserId) return;
+    try {
+      const { data } = await api.post<{ copied: number }>('/payroll/components/copy-previous', {
+        userId: targetUserId,
+        year,
+        month,
+      });
+      if (targetUserId === selectedEmployeeId) {
+        await loadEmployeeComponents(targetUserId, year, month);
+      }
+      if (targetUserId === user?.id) {
+        await loadMyData();
+      }
+      addToast(data.copied
+        ? `Добавлено компонентов из прошлого месяца: ${data.copied}`
+        : 'Все компоненты прошлого месяца уже перенесены или продлеваются автоматически', 'success');
+    } catch (err) {
+      addToast('Не удалось дополнить компоненты прошлого месяца', 'error');
+    }
   };
 
   const handleUpdateStatus = async (recordId: string, status: string) => {
@@ -485,7 +561,28 @@ export function PayrollPage() {
                         </div>
                         <div className="proles-input-group">
                           <label>Действует с</label>
-                          <input type="date" value={form.effectiveFrom} onChange={(e) => setForm({ ...form, effectiveFrom: e.target.value })} className="input" />
+                          <input
+                            type="date"
+                            min={`${form.periodYear}-${String(form.periodMonth).padStart(2, '0')}-01`}
+                            max={`${form.periodYear}-${String(form.periodMonth).padStart(2, '0')}-${String(new Date(form.periodYear, form.periodMonth, 0).getDate()).padStart(2, '0')}`}
+                            value={form.effectiveFrom}
+                            onChange={(e) => setForm(current => ({ ...current, effectiveFrom: e.target.value }))}
+                            className="input"
+                          />
+                        </div>
+                        <div className="proles-input-group">
+                          <label>Действует до</label>
+                          <input type="date" min={form.effectiveFrom} value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} className="input" />
+                        </div>
+                        <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
+                          {form.type === 'HOURLY' ? (
+                            <p className="text-xs text-indigo-600 dark:text-indigo-400">Почасовая ставка автоматически продлевается каждый месяц.</p>
+                          ) : (
+                            <label className="flex items-center gap-2">
+                              <input type="checkbox" checked={form.renew} onChange={(e) => setForm({ ...form, renew: e.target.checked })} />
+                              Продлевать автоматически каждый месяц
+                            </label>
+                          )}
                         </div>
                         <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
                           <label>Описание</label>
@@ -584,9 +681,14 @@ export function PayrollPage() {
               </h3>
               {/* 🔐 Кнопка видна только при наличии права payroll.create */}
               {can('payroll', 'create') && (
-                <button onClick={() => { setEditingForUserId(user!.id); setShowForm(!showForm); }} className="btn-primary px-4 py-2 text-sm">
-                  {showForm ? '✕' : '＋ Добавить'}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => showForm ? setShowForm(false) : openNewComponent(user!.id, calcPeriod.year, calcPeriod.month)} className="btn-primary px-4 py-2 text-sm">
+                    {showForm ? '✕' : '＋ Добавить'}
+                  </button>
+                  <button onClick={() => void handleCopyPreviousMonth(user!.id, calcPeriod.year, calcPeriod.month)} className="btn-outline px-3 py-2 text-sm">
+                    Дополнить компонентами прошлого месяца
+                  </button>
+                </div>
               )}
             </div>
 
@@ -613,7 +715,7 @@ export function PayrollPage() {
                             <button onClick={() => handleEditComponent(c)} className="opacity-0 group-hover:opacity-100 text-blue-500 hover:text-blue-700 transition-opacity text-sm" title="Редактировать">✏️</button>
                           )}
                           {canDelete && (
-                            <button onClick={() => handleDeleteComponent(c.id)} className="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 transition-opacity text-sm" title="Удалить">🗑</button>
+                            <button onClick={() => handleDeleteComponent(c)} className="opacity-0 group-hover:opacity-100 text-red-500 hover:text-red-700 transition-opacity text-sm" title="Удалить">🗑</button>
                           )}
                         </div>
                       </div>
@@ -627,7 +729,8 @@ export function PayrollPage() {
                       {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mt-1">Подпроект: {c.subprojectName}</div>}
                       {c.description && <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 truncate">{c.description}</div>}
                       <div className="text-[10px] text-slate-400 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-                        С {formatDate(c.effectiveFrom)}
+                        {c.periodYear && c.periodMonth ? `${monthName(c.periodMonth)} ${c.periodYear}` : 'Старая непрерывная запись'} · С {formatDate(c.effectiveFrom)}{c.effectiveTo ? ` по ${formatDate(c.effectiveTo)}` : ''}
+                        {c.type === 'HOURLY' || c.renew ? ' · Продлевается' : ''}
                       </div>
                     </div>
                   );
@@ -726,7 +829,7 @@ export function PayrollPage() {
                         setWithholdingAmount('');
                         setRepaymentAmount('');
                         setAdjustmentComment('');
-                        void Promise.all([loadEmployeeComponents(employeeId), loadEmployeeHours(employeeId), loadEmployeeBalance(employeeId)]);
+                        void Promise.all([loadEmployeeHours(employeeId), loadEmployeeBalance(employeeId)]);
                       }}
                       className="input w-full bg-white dark:bg-slate-900"
                     >
@@ -745,9 +848,14 @@ export function PayrollPage() {
                     <input type="number" value={exportPeriod.year} onChange={(e) => setExportPeriod({ ...exportPeriod, year: parseInt(e.target.value) })} className="input w-28" />
                   </div>
                   {can('payroll', 'create') && (
-                    <button disabled={!selectedEmployeeId} onClick={() => { setEditingComponentId(null); setEditingForUserId(selectedEmployeeId); setShowForm(true); }} className="btn-primary px-4 py-2.5 whitespace-nowrap disabled:opacity-50">
-                      ＋ Компонент
-                    </button>
+                    <>
+                      <button disabled={!selectedEmployeeId} onClick={() => openNewComponent(selectedEmployeeId, exportPeriod.year, exportPeriod.month)} className="btn-primary px-4 py-2.5 whitespace-nowrap disabled:opacity-50">
+                        ＋ Компонент
+                      </button>
+                      <button disabled={!selectedEmployeeId} onClick={() => void handleCopyPreviousMonth(selectedEmployeeId, exportPeriod.year, exportPeriod.month)} className="btn-outline px-3 py-2.5 whitespace-nowrap disabled:opacity-50">
+                        Дополнить компонентами прошлого месяца
+                      </button>
+                    </>
                   )}
                   {can('payroll', 'create') && (
                     <button disabled={!selectedEmployeeId || calculating} onClick={handleCalculateEmployee} className="btn-primary px-5 py-2.5 whitespace-nowrap disabled:opacity-50 bg-emerald-600 hover:bg-emerald-700">
@@ -779,7 +887,7 @@ export function PayrollPage() {
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${cfg?.color || 'bg-slate-100 text-slate-700 border-slate-200'}`}>{cfg?.label || c.type}</span>
                                 <div className="flex gap-1">
                                   {can('payroll', 'edit') && <button onClick={() => handleEditComponent(c)} className="text-blue-500 hover:text-blue-700 text-sm" title="Редактировать">✏️</button>}
-                                  {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c.id)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
+                                  {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
                                 </div>
                               </div>
                               <div className={c.type === 'PIECE' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' ? `Требуемых единиц: ${c.amount}` : formatMoney(c.amount)}</div>
@@ -787,6 +895,10 @@ export function PayrollPage() {
                               {c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/ед.</div>}
                               {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 mt-1">Подпроект: {c.subprojectName}</div>}
                               {c.description && <div className="text-xs text-slate-600 mt-1 truncate">{c.description}</div>}
+                              <div className="text-[10px] text-slate-400 mt-1">
+                                {c.periodYear && c.periodMonth ? `${monthName(c.periodMonth)} ${c.periodYear}` : 'Старая непрерывная запись'}
+                                {c.type === 'HOURLY' || c.renew ? ' · Продлевается' : ''}
+                              </div>
                             </div>
                           );
                         })}

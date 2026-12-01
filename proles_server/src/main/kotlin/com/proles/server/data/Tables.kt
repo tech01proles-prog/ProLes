@@ -352,7 +352,16 @@ object SalaryComponentsTable : UUIDTable("salary_components") {
     val description = text("description").default("")
     val effectiveFrom = date("effective_from")
     val effectiveTo = date("effective_to").nullable()
+    // Null period denotes a legacy component whose original date range remains continuous.
+    val periodYear = integer("period_year").nullable()
+    val periodMonth = integer("period_month").nullable()
+    val sourceComponentId = uuid("source_component_id").nullable()
+    val renew = bool("renew").default(false)
     val isActive = bool("is_active").default(true)
+
+    init {
+        uniqueIndex("salary_components_source_period_uidx", sourceComponentId, periodYear, periodMonth)
+    }
 }
 
 object SalaryRecordsTable : UUIDTable("salary_records") {

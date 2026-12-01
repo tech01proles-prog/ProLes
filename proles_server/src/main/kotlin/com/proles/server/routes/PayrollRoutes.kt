@@ -5,6 +5,7 @@ import com.proles.server.config.PermissionMiddleware.checkPermission
 import com.proles.server.config.SessionManager
 import com.proles.server.data.*
 import com.proles.server.model.*
+import com.proles.server.services.SalaryComponentPeriodService
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.*
@@ -47,6 +48,13 @@ data class PayrollExportResponse(
     val month: Int,
     val generatedAt: Long,
     val employees: List<PayrollExportEmployeeDto>
+)
+
+@Serializable
+data class CopySalaryComponentsRequest(
+    val userId: String,
+    val year: Int,
+    val month: Int
 )
 
 @Serializable
@@ -253,6 +261,10 @@ internal fun Route.payrollRoutes() {
                             description = row[SalaryComponentsTable.description],
                             effectiveFrom = row[SalaryComponentsTable.effectiveFrom].toString(),
                             effectiveTo = row[SalaryComponentsTable.effectiveTo]?.toString(),
+                            periodYear = row[SalaryComponentsTable.periodYear],
+                            periodMonth = row[SalaryComponentsTable.periodMonth],
+                            sourceComponentId = row[SalaryComponentsTable.sourceComponentId]?.toString(),
+                            renew = row[SalaryComponentsTable.renew],
                             isActive = row[SalaryComponentsTable.isActive]
                         )
                     }
@@ -266,29 +278,69 @@ internal fun Route.payrollRoutes() {
             val userId = runCatching {
                 UUID.fromString(call.parameters["userId"])
             }.getOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest)
+            val today = JavaLocalDate.now()
+            val year = call.request.queryParameters["year"]?.toIntOrNull() ?: today.year
+            val month = call.request.queryParameters["month"]?.toIntOrNull() ?: today.monthValue
+            if (month !in 1..12) return@get call.respond(HttpStatusCode.BadRequest, "Invalid period")
+            SalaryComponentPeriodService.ensureMonth(userId, year, month)
+            val monthStart = KtLocalDate(year, month, 1)
+            val monthEnd = KtLocalDate(year, month, java.time.YearMonth.of(year, month).lengthOfMonth())
             val components = transaction {
                 SalaryComponentsTable.selectAll()
                     .where { SalaryComponentsTable.userId eq userId }
-                    .orderBy(SalaryComponentsTable.type to SortOrder.ASC)
+                    .toList()
+                    .filter { row ->
+                        if (!row[SalaryComponentsTable.isActive]) return@filter false
+                        val componentYear = row[SalaryComponentsTable.periodYear]
+                        val componentMonth = row[SalaryComponentsTable.periodMonth]
+                        val isLegacy = componentYear == null && componentMonth == null
+                        val belongsToMonth = isLegacy || (componentYear == year && componentMonth == month)
+                        val from = row[SalaryComponentsTable.effectiveFrom]
+                        val to = row[SalaryComponentsTable.effectiveTo]
+                        belongsToMonth && from <= monthEnd && (to == null || to >= monthStart)
+                    }
+                    .sortedBy { it[SalaryComponentsTable.type] }
                     .map { row ->
-                        SalaryComponentDto(             // ✅ Типизированный DTO
+                        val subprojectId = row[SalaryComponentsTable.subprojectId]?.value
+                        SalaryComponentDto(
                             id = row[SalaryComponentsTable.id].value.toString(),
                             userId = row[SalaryComponentsTable.userId].value.toString(),
                             type = row[SalaryComponentsTable.type],
                             amount = row[SalaryComponentsTable.amount],
                             projectId = row[SalaryComponentsTable.projectId]?.value?.toString(),
-                            subprojectId = row[SalaryComponentsTable.subprojectId]?.value?.toString(),
-                            subprojectName = row[SalaryComponentsTable.subprojectId]?.value?.let { subprojectId -> SubprojectsTable.selectAll().where { SubprojectsTable.id eq subprojectId }.limit(1).singleOrNull()?.get(SubprojectsTable.name) }.orEmpty(),
+                            subprojectId = subprojectId?.toString(),
+                            subprojectName = subprojectId?.let { id ->
+                                SubprojectsTable.selectAll().where { SubprojectsTable.id eq id }
+                                    .limit(1).singleOrNull()?.get(SubprojectsTable.name)
+                            }.orEmpty(),
                             ratePerHour = row[SalaryComponentsTable.ratePerHour],
                             ratePerUnit = row[SalaryComponentsTable.ratePerUnit],
                             description = row[SalaryComponentsTable.description],
                             effectiveFrom = row[SalaryComponentsTable.effectiveFrom].toString(),
                             effectiveTo = row[SalaryComponentsTable.effectiveTo]?.toString(),
+                            periodYear = componentYear,
+                            periodMonth = componentMonth,
+                            sourceComponentId = row[SalaryComponentsTable.sourceComponentId]?.toString(),
+                            renew = row[SalaryComponentsTable.renew],
                             isActive = row[SalaryComponentsTable.isActive]
                         )
                     }
             }
             call.respond(HttpStatusCode.OK, components)
+        }
+
+        // Дополнить выбранный месяц одноразовыми компонентами из предыдущего.
+        post("/components/copy-previous") {
+            if (!call.checkPermission(Permission.PAYROLL, "create")) return@post
+            val body = runCatching { call.receive<CopySalaryComponentsRequest>() }
+                .getOrElse { return@post call.respond(HttpStatusCode.BadRequest, "Invalid JSON: ${it.message}") }
+            val userId = runCatching { UUID.fromString(body.userId) }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+            if (!validPayrollPeriod(body.year, body.month)) {
+                return@post call.respond(HttpStatusCode.BadRequest, "Invalid payroll period")
+            }
+            val copied = SalaryComponentPeriodService.copyMissingFromPrevious(userId, body.year, body.month)
+            call.respond(HttpStatusCode.OK, mapOf("copied" to copied))
         }
 
         // Добавить компонент зарплаты
@@ -322,6 +374,13 @@ internal fun Route.payrollRoutes() {
                     )
             }
 
+            val periodYear = body.periodYear ?: effectiveFrom.year
+            val periodMonth = body.periodMonth ?: effectiveFrom.monthNumber
+            if (!validPayrollPeriod(periodYear, periodMonth) ||
+                effectiveFrom.year != periodYear || effectiveFrom.monthNumber != periodMonth
+            ) {
+                return@post call.respond(HttpStatusCode.BadRequest, "Component dates must belong to its month")
+            }
             if (effectiveTo != null && effectiveTo < effectiveFrom) {
                 return@post call.respond(
                     HttpStatusCode.BadRequest,
@@ -353,6 +412,9 @@ internal fun Route.payrollRoutes() {
                     it[SalaryComponentsTable.description] = body.description
                     it[SalaryComponentsTable.effectiveFrom] = effectiveFrom
                     if (effectiveTo != null) it[SalaryComponentsTable.effectiveTo] = effectiveTo
+                    it[SalaryComponentsTable.periodYear] = periodYear
+                    it[SalaryComponentsTable.periodMonth] = periodMonth
+                    it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.renew
                 }
             }
 
@@ -380,8 +442,49 @@ internal fun Route.payrollRoutes() {
             // PAYROLL.delete уже проверен выше: пользователь с этим правом может управлять
             // компонентами выбранного сотрудника, так же как своими.
 
+            val component = transaction {
+                SalaryComponentsTable.selectAll()
+                    .where { SalaryComponentsTable.id eq componentId }
+                    .singleOrNull()
+            } ?: return@delete call.respond(HttpStatusCode.NotFound, "Component not found")
+
+            val periodYear = call.request.queryParameters["year"]?.toIntOrNull()
+                ?: JavaLocalDate.now().year
+            val periodMonth = call.request.queryParameters["month"]?.toIntOrNull()
+                ?: JavaLocalDate.now().monthValue
+            if (!validPayrollPeriod(periodYear, periodMonth)) {
+                return@delete call.respond(HttpStatusCode.BadRequest, "Invalid payroll period")
+            }
+            val storedYear = component[SalaryComponentsTable.periodYear]
+            val storedMonth = component[SalaryComponentsTable.periodMonth]
+            if (storedYear != null && (storedYear != periodYear || storedMonth != periodMonth)) {
+                return@delete call.respond(HttpStatusCode.BadRequest, "Component does not belong to selected month")
+            }
+
             transaction {
-                SalaryComponentsTable.deleteWhere { SalaryComponentsTable.id eq componentId }
+                if (storedYear == null) {
+                    // Legacy row: close it at the end of the month before the selected one.
+                    val previousMonthEnd = KtLocalDate.parse(
+                        JavaLocalDate.of(periodYear, periodMonth, 1).minusDays(1).toString()
+                    )
+                    val currentEnd = component[SalaryComponentsTable.effectiveTo]
+                    if (component[SalaryComponentsTable.effectiveFrom] > previousMonthEnd) {
+                        // The component had not started before the selected month; there is no past to preserve.
+                        SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
+                            it[SalaryComponentsTable.isActive] = false
+                        }
+                    } else {
+                        val end = if (currentEnd == null || currentEnd > previousMonthEnd) previousMonthEnd else currentEnd
+                        SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
+                            it[SalaryComponentsTable.effectiveTo] = end
+                        }
+                    }
+                } else {
+                    // Month-specific row: deactivate only this snapshot.
+                    SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
+                        it[SalaryComponentsTable.isActive] = false
+                    }
+                }
             }
 
             call.respond(HttpStatusCode.NoContent)
@@ -453,28 +556,99 @@ internal fun Route.payrollRoutes() {
 
             if (subprojectId != null && transaction { SubprojectsTable.selectAll().where { (SubprojectsTable.id eq subprojectId) and (SubprojectsTable.projectId eq requireNotNull(projectId)) }.limit(1).none() }) return@put call.respond(HttpStatusCode.BadRequest, "Subproject does not belong to project")
 
-            transaction {
-                SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
-                    it[SalaryComponentsTable.userId] = userId
-                    it[SalaryComponentsTable.type] = body.type
-                    it[SalaryComponentsTable.amount] = body.amount
-                    if (projectId != null) it[SalaryComponentsTable.projectId] = projectId
-                    else it[SalaryComponentsTable.projectId] = null
-                    if (subprojectId != null) it[SalaryComponentsTable.subprojectId] = subprojectId
-                    else it[SalaryComponentsTable.subprojectId] = null
-                    if (body.ratePerHour != null) it[SalaryComponentsTable.ratePerHour] = body.ratePerHour
-                    else it[SalaryComponentsTable.ratePerHour] = null
-                    if (body.ratePerUnit != null) it[SalaryComponentsTable.ratePerUnit] = body.ratePerUnit
-                    else it[SalaryComponentsTable.ratePerUnit] = null
-                    it[SalaryComponentsTable.description] = body.description
-                    it[SalaryComponentsTable.effectiveFrom] = effectiveFrom
-                    if (effectiveTo != null) it[SalaryComponentsTable.effectiveTo] = effectiveTo
-                    else it[SalaryComponentsTable.effectiveTo] = null
-                    it[SalaryComponentsTable.isActive] = body.isActive
+            val periodYear = body.periodYear ?: effectiveFrom.year
+            val periodMonth = body.periodMonth ?: effectiveFrom.monthNumber
+            if (!validPayrollPeriod(periodYear, periodMonth) ||
+                effectiveFrom.year != periodYear || effectiveFrom.monthNumber != periodMonth
+            ) {
+                return@put call.respond(HttpStatusCode.BadRequest, "Component dates must belong to its month")
+            }
+            if (effectiveTo != null && effectiveTo < effectiveFrom) {
+                return@put call.respond(HttpStatusCode.BadRequest, "effectiveTo precedes effectiveFrom")
+            }
+            if (!body.amount.isFinite() || body.amount < 0.0) {
+                return@put call.respond(HttpStatusCode.BadRequest, "Invalid amount")
+            }
+
+            val existingPeriod = transaction {
+                SalaryComponentsTable.selectAll()
+                    .where { SalaryComponentsTable.id eq componentId }
+                    .singleOrNull()
+                    ?.let { it[SalaryComponentsTable.periodYear] to it[SalaryComponentsTable.periodMonth] }
+            } ?: return@put call.respond(HttpStatusCode.NotFound, "Component not found")
+            if (existingPeriod.first != null &&
+                (existingPeriod.first != periodYear || existingPeriod.second != periodMonth)
+            ) {
+                return@put call.respond(HttpStatusCode.BadRequest, "Component does not belong to selected month")
+            }
+
+            val savedId = transaction {
+                val existing = SalaryComponentsTable.selectAll()
+                    .where { SalaryComponentsTable.id eq componentId }
+                    .single()
+                val oldYear = existing[SalaryComponentsTable.periodYear]
+                val oldMonth = existing[SalaryComponentsTable.periodMonth]
+                val isLegacy = oldYear == null && oldMonth == null
+
+                if (isLegacy) {
+                    // Never edit the legacy row in place: its past-month values must remain intact.
+                    val monthStart = KtLocalDate(periodYear, periodMonth, 1)
+                    val previousMonthEnd = KtLocalDate.parse(
+                        JavaLocalDate.of(periodYear, periodMonth, 1).minusDays(1).toString()
+                    )
+                    val oldEnd = existing[SalaryComponentsTable.effectiveTo]
+                    if (existing[SalaryComponentsTable.effectiveFrom] > previousMonthEnd) {
+                        // This legacy component had no pre-existing month history.
+                        SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
+                            it[SalaryComponentsTable.isActive] = false
+                        }
+                    } else {
+                        val clippedEnd = if (oldEnd == null || oldEnd > previousMonthEnd) previousMonthEnd else oldEnd
+                        SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
+                            it[SalaryComponentsTable.effectiveTo] = clippedEnd
+                        }
+                    }
+
+                    val newId = UUID.randomUUID()
+                    SalaryComponentsTable.insert {
+                        it[SalaryComponentsTable.id] = newId
+                        it[SalaryComponentsTable.userId] = userId
+                        it[SalaryComponentsTable.type] = body.type
+                        it[SalaryComponentsTable.amount] = body.amount
+                        it[SalaryComponentsTable.projectId] = projectId
+                        it[SalaryComponentsTable.subprojectId] = subprojectId
+                        it[SalaryComponentsTable.ratePerHour] = body.ratePerHour
+                        it[SalaryComponentsTable.ratePerUnit] = body.ratePerUnit
+                        it[SalaryComponentsTable.description] = body.description
+                        it[SalaryComponentsTable.effectiveFrom] = if (effectiveFrom < monthStart) monthStart else effectiveFrom
+                        it[SalaryComponentsTable.effectiveTo] = effectiveTo
+                        it[SalaryComponentsTable.periodYear] = periodYear
+                        it[SalaryComponentsTable.periodMonth] = periodMonth
+                        it[SalaryComponentsTable.sourceComponentId] = componentId
+                        it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.renew
+                        it[SalaryComponentsTable.isActive] = body.isActive
+                    }
+                    newId
+                } else {
+                    SalaryComponentsTable.update({ SalaryComponentsTable.id eq componentId }) {
+                        it[SalaryComponentsTable.userId] = userId
+                        it[SalaryComponentsTable.type] = body.type
+                        it[SalaryComponentsTable.amount] = body.amount
+                        it[SalaryComponentsTable.projectId] = projectId
+                        it[SalaryComponentsTable.subprojectId] = subprojectId
+                        it[SalaryComponentsTable.ratePerHour] = body.ratePerHour
+                        it[SalaryComponentsTable.ratePerUnit] = body.ratePerUnit
+                        it[SalaryComponentsTable.description] = body.description
+                        it[SalaryComponentsTable.effectiveFrom] = effectiveFrom
+                        it[SalaryComponentsTable.effectiveTo] = effectiveTo
+                        it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.renew
+                        it[SalaryComponentsTable.isActive] = body.isActive
+                    }
+                    componentId
                 }
             }
 
-            call.respond(HttpStatusCode.OK, mapOf("id" to componentId.toString()))
+            call.respond(HttpStatusCode.OK, mapOf("id" to savedId.toString()))
         }
 
         // Рассчитать зарплату за период

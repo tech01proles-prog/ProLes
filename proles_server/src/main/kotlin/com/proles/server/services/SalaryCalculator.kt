@@ -53,6 +53,8 @@ object SalaryCalculator {
     fun calculate(userId: UUID, year: Int, month: Int): SalaryBreakdown {
         require(month in 1..12) { "Month must be 1..12" }
 
+        SalaryComponentPeriodService.ensureMonth(userId, year, month)
+
         return transaction {
             val startDate = LocalDate(year, month, 1)
             val daysInMonth = java.time.YearMonth.of(year, month).lengthOfMonth()
@@ -65,9 +67,14 @@ object SalaryCalculator {
                 }
                 .toList()
                 .filter { row ->
+                    val componentYear = row[SalaryComponentsTable.periodYear]
+                    val componentMonth = row[SalaryComponentsTable.periodMonth]
+                    val belongsToMonth = componentYear == null && componentMonth == null ||
+                        componentYear == year && componentMonth == month
                     val effectiveFrom = row[SalaryComponentsTable.effectiveFrom]
                     val effectiveTo = row[SalaryComponentsTable.effectiveTo]
-                    effectiveFrom <= endDate && (effectiveTo == null || effectiveTo >= startDate)
+                    belongsToMonth && effectiveFrom <= endDate &&
+                        (effectiveTo == null || effectiveTo >= startDate)
                 }
 
             val fixed = components
@@ -106,21 +113,28 @@ object SalaryCalculator {
             fun applicableComponents(entry: ResultRow): List<ResultRow> {
                 val projectId = entry[TimeEntriesTable.projectId].value
                 val subprojectId = entry[TimeEntriesTable.subprojectId]?.value
+                val entryDate = entry[TimeEntriesTable.date]
 
-                val subprojectSpecific = timeComponents.filter { component ->
+                val applicableForDate = timeComponents.filter { component ->
+                    val from = component[SalaryComponentsTable.effectiveFrom]
+                    val to = component[SalaryComponentsTable.effectiveTo]
+                    from <= entryDate && (to == null || to >= entryDate)
+                }
+
+                val subprojectSpecific = applicableForDate.filter { component ->
                     subprojectId != null &&
                         component[SalaryComponentsTable.projectId]?.value == projectId &&
                         component[SalaryComponentsTable.subprojectId]?.value == subprojectId
                 }
                 if (subprojectSpecific.isNotEmpty()) return subprojectSpecific
 
-                val projectSpecific = timeComponents.filter { component ->
+                val projectSpecific = applicableForDate.filter { component ->
                     component[SalaryComponentsTable.projectId]?.value == projectId &&
                         component[SalaryComponentsTable.subprojectId] == null
                 }
                 if (projectSpecific.isNotEmpty()) return projectSpecific
 
-                return timeComponents.filter { component ->
+                return applicableForDate.filter { component ->
                     component[SalaryComponentsTable.projectId] == null &&
                         component[SalaryComponentsTable.subprojectId] == null
                 }
