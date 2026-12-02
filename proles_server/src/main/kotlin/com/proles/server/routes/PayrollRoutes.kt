@@ -103,7 +103,7 @@ private suspend fun ApplicationCall.checkPayrollSession(): SessionManager.Sessio
         return null
     }
 
-payroll unused role filter    return session
+    return session
 }
 
 private val payrollStatuses =
