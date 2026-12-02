@@ -115,7 +115,7 @@ function PendingReceiptPreview({ file }: { file: File }) {
 export function ExpensesPage({ directorMode = false }: { directorMode?: boolean }) {
   const [searchParams] = useSearchParams();
   const [user, setUser] = useState<UserDto | null>(null);
-  const { can } = usePermissions();
+  const { can, loading: permissionsLoading } = usePermissions();
   const canViewDirectorExpenses = can('director_expenses', 'view');
   const canCreateDirectorExpenses = can('director_expenses', 'create');
 
@@ -127,8 +127,8 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
   }, []);
 
   useEffect(() => {
-    if (directorMode && !canViewDirectorExpenses) window.location.replace('/');
-  }, [directorMode, canViewDirectorExpenses]);
+    if (!permissionsLoading && directorMode && !canViewDirectorExpenses) window.location.replace('/');
+  }, [directorMode, canViewDirectorExpenses, permissionsLoading]);
 
   const canViewAllExpenses = can('expenses_all', 'view');
   const canViewAllIncomes = can('incomes', 'view');
