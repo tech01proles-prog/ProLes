@@ -435,11 +435,32 @@ export function PayrollPage() {
     }
   };
 
-  const handleUpdateStatus = async (recordId: string, status: string) => {
-    await api.put(`/payroll/records/${recordId}/status`, { status });
-    await loadAdminData();
-    await loadMyData();
-    addToast(`Статус записи зарплаты успешно обновлен на "${status === 'PAID' ? 'Оплачено' : 'В обработке'}"`, 'success');
+  const handleUpdateStatus = async (recordId: string, status: 'approved' | 'paid') => {
+    if (
+      status === 'paid' &&
+      !window.confirm('Подтвердить выплату этой зарплаты? После выплаты перерасчёт будет заблокирован.')
+    ) {
+      return;
+    }
+
+    try {
+      await api.put(`/payroll/records/${recordId}/status`, { status });
+      await Promise.all([loadAdminData(), loadMyData()]);
+      addToast(
+        status === 'paid'
+          ? 'Зарплата отмечена как выплаченная. Уведомление сотруднику отправлено системой.'
+          : 'Расчёт зарплаты утверждён',
+        'success',
+      );
+    } catch (error) {
+      console.error('Failed to update payroll status:', error);
+      addToast(
+        status === 'paid'
+          ? 'Не удалось отметить выплату. Возможно, статус уже изменился.'
+          : 'Не удалось утвердить расчёт зарплаты',
+        'error',
+      );
+    }
   };
 
   return (
@@ -1075,9 +1096,28 @@ export function PayrollPage() {
                     <div className="font-bold text-slate-900">{r.userName}</div>
                     <div className="text-xs text-slate-500">{monthName(r.month)} {r.year} • Итого: <span className="font-bold text-emerald-700">{formatMoney(r.total)}</span></div>
                   </div>
-                  <div className="flex gap-1">
-                    <button onClick={() => handleUpdateStatus(r.id, 'approved')} className="px-2 py-1 text-xs rounded bg-blue-50 text-blue-700 hover:bg-blue-100">Утвердить</button>
-                    <button onClick={() => handleUpdateStatus(r.id, 'paid')} className="px-2 py-1 text-xs rounded bg-green-50 text-green-700 hover:bg-green-100">Выплачено</button>
+                  <div className="flex items-center gap-1">
+                    {can('payroll', 'edit') && r.status === 'draft' && (
+                      <button
+                        onClick={() => handleUpdateStatus(r.id, 'approved')}
+                        className="px-2 py-1 text-xs rounded bg-blue-50 text-blue-700 hover:bg-blue-100"
+                      >
+                        Утвердить
+                      </button>
+                    )}
+                    {can('payroll', 'edit') && r.status !== 'paid' && (
+                      <button
+                        onClick={() => handleUpdateStatus(r.id, 'paid')}
+                        className="px-2 py-1 text-xs rounded bg-green-50 text-green-700 hover:bg-green-100"
+                      >
+                        Выплатить
+                      </button>
+                    )}
+                    {r.status === 'paid' && (
+                      <span className="px-2 py-1 text-xs rounded bg-green-100 text-green-700 font-semibold">
+                        ✓ Выплачено
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}

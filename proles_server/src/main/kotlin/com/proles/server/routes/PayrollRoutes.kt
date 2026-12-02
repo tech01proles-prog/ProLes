@@ -86,6 +86,14 @@ data class PayrollAdjustmentBody(
 )
 
 
+private data class PayrollStatusUpdateResult(
+    val state: String,
+    val employeeId: UUID,
+    val year: Int,
+    val month: Int,
+    val amount: Double
+)
+
 private suspend fun ApplicationCall.checkPayrollSession(): SessionManager.Session? {
     val token = request.headers["X-Session-Token"]
     val session = SessionManager.validate(token)
@@ -101,7 +109,7 @@ payroll unused role filter    return session
 private val payrollStatuses =
     setOf("draft", "approved", "paid")
 
-private val payrollStatusTransitions = mapOf("draft" to setOf("approved"), "approved" to setOf("draft", "paid"), "paid" to emptySet())
+private val payrollStatusTransitions = mapOf("draft" to setOf("approved", "paid"), "approved" to setOf("draft", "paid"), "paid" to emptySet())
 
 private fun validPayrollPeriod(
     year: Int,
@@ -659,6 +667,25 @@ internal fun Route.payrollRoutes() {
 
             val userId = runCatching { UUID.fromString(body.userId) }.getOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid userId")
             val creatorId = session.userId
+            val alreadyPaid = transaction {
+                SalaryRecordsTable.selectAll()
+                    .where {
+                        (SalaryRecordsTable.userId eq userId) and
+                            (SalaryRecordsTable.periodYear eq body.year) and
+                            (SalaryRecordsTable.periodMonth eq body.month)
+                    }
+                    .limit(1)
+                    .singleOrNull()
+                    ?.get(SalaryRecordsTable.status)
+                    ?.equals("paid", ignoreCase = true) == true
+            }
+            if (alreadyPaid) {
+                return@post call.respond(
+                    HttpStatusCode.Conflict,
+                    "Paid salary cannot be recalculated"
+                )
+            }
+
             val breakdown = com.proles.server.services.SalaryCalculator.calculate(userId, body.year, body.month)
             val gross = breakdown.fixed + breakdown.piece + breakdown.hourly + breakdown.bonus
             val availableBalance = transaction { currentEmployeeBalance(userId) }
@@ -699,16 +726,12 @@ internal fun Route.payrollRoutes() {
                         it[notes] = body.comment.trim()
                     }
                 } else {
-                    reverseSalaryBalanceTransactions(
-                        salaryRecordId = recordId,
-                        userId = userId,
-                        createdBy = creatorId,
-                        reason = "Сторнирование перед перерасчётом " +
-                            "${body.month}.${body.year}"
-                    )
+                    val oldStatus = oldRecord[SalaryRecordsTable.status].lowercase()
+                    if (oldStatus == "paid") return@transaction null
 
-                    SalaryRecordsTable.update({
-                        SalaryRecordsTable.id eq recordId
+                    val affected = SalaryRecordsTable.update({
+                        (SalaryRecordsTable.id eq recordId) and
+                            (SalaryRecordsTable.status eq oldStatus)
                     }) {
                         it[fixedAmount] = breakdown.fixed
                         it[pieceAmount] = breakdown.piece
@@ -724,6 +747,15 @@ internal fun Route.payrollRoutes() {
                         it[paidAt] = null
                         it[notes] = body.comment.trim()
                     }
+                    if (affected == 0) return@transaction null
+
+                    reverseSalaryBalanceTransactions(
+                        salaryRecordId = recordId,
+                        userId = userId,
+                        createdBy = creatorId,
+                        reason = "Сторнирование перед перерасчётом " +
+                            "${body.month}.${body.year}"
+                    )
                 }
 
                 val now = System.currentTimeMillis()
@@ -768,15 +800,14 @@ internal fun Route.payrollRoutes() {
                 )
             }
 
-            NotificationService.notifyUsers(
-                targetUserIds = listOf(userId),
-                senderUserId = creatorId,
-                type = "PAYROLL_UPDATED",
-                title = "💰 Расчёт зарплаты",
-                message = "Подготовлен расчёт за ${body.month}.${body.year}: ${"%.2f".format(response.total)}",
-                payload = "{\"salaryRecordId\":\"${response.id}\",\"year\":${body.year},\"month\":${body.month}}",
-                preferenceKey = "payroll"
-            )
+
+
+            if (response == null) {
+                return@post call.respond(
+                    HttpStatusCode.Conflict,
+                    "Salary was changed or paid while recalculation was running"
+                )
+            }
 
             call.respond(HttpStatusCode.Created, response)
         }
@@ -930,33 +961,33 @@ internal fun Route.payrollRoutes() {
                 )
             }
 
-            val currentStatus = transaction {
-                SalaryRecordsTable
+            val updateResult = transaction {
+                val record = SalaryRecordsTable
                     .selectAll()
                     .where { SalaryRecordsTable.id eq recordId }
                     .limit(1)
                     .singleOrNull()
-                    ?.get(SalaryRecordsTable.status)
-                    ?.lowercase()
-            } ?: return@put call.respond(
-                HttpStatusCode.NotFound,
-                "Salary record not found"
-            )
+                    ?: return@transaction null
 
-            if (status == currentStatus) {
-                return@put call.respond(HttpStatusCode.OK)
-            }
-
-            if (status !in payrollStatusTransitions[currentStatus].orEmpty()) {
-                return@put call.respond(
-                    HttpStatusCode.Conflict,
-                    "Invalid payroll status transition"
+                val currentStatus = record[SalaryRecordsTable.status].lowercase()
+                val baseResult = PayrollStatusUpdateResult(
+                    state = "",
+                    employeeId = record[SalaryRecordsTable.userId].value,
+                    year = record[SalaryRecordsTable.periodYear],
+                    month = record[SalaryRecordsTable.periodMonth],
+                    amount = record[SalaryRecordsTable.totalAmount]
                 )
-            }
 
-            val affected = transaction {
-                SalaryRecordsTable.update({
-                    SalaryRecordsTable.id eq recordId
+                if (status == currentStatus) {
+                    return@transaction baseResult.copy(state = "unchanged")
+                }
+                if (status !in payrollStatusTransitions[currentStatus].orEmpty()) {
+                    return@transaction baseResult.copy(state = "invalid")
+                }
+
+                val affected = SalaryRecordsTable.update({
+                    (SalaryRecordsTable.id eq recordId) and
+                        (SalaryRecordsTable.status eq currentStatus)
                 }) {
                     it[SalaryRecordsTable.status] = status
                     it[paidAt] = if (status == "paid") {
@@ -965,38 +996,39 @@ internal fun Route.payrollRoutes() {
                         null
                     }
                 }
+
+                baseResult.copy(state = if (affected == 0) "conflict" else "updated")
+            } ?: return@put call.respond(
+                HttpStatusCode.NotFound,
+                "Salary record not found"
+            )
+
+            when (updateResult.state) {
+                "unchanged" -> return@put call.respond(HttpStatusCode.OK)
+                "invalid" -> return@put call.respond(
+                    HttpStatusCode.Conflict,
+                    "Invalid payroll status transition"
+                )
+                "conflict" -> return@put call.respond(
+                    HttpStatusCode.Conflict,
+                    "Salary record was changed by another request"
+                )
             }
 
-            if (affected == 0) {
-                call.respond(
-                    HttpStatusCode.NotFound,
-                    "Salary record not found"
-                )
-            } else {
-                val employeeId = transaction {
-                    SalaryRecordsTable
-                        .selectAll()
-                        .where { SalaryRecordsTable.id eq recordId }
-                        .single()[SalaryRecordsTable.userId].value
-                }
-                val statusLabel = when (status) {
-                    "approved" -> "утверждён"
-                    "paid" -> "выплачен"
-                    "draft" -> "возвращён в черновик"
-                    else -> status
-                }
+            // Уведомление запускается только после успешной отметки выплаты.
+            if (status == "paid") {
                 NotificationService.notifyUsers(
-                    targetUserIds = listOf(employeeId),
+                    targetUserIds = listOf(updateResult.employeeId),
                     senderUserId = session.userId,
                     type = "PAYROLL_UPDATED",
-                    title = "💰 Изменение зарплаты",
-                    message = "Расчёт зарплаты за запись $recordId $statusLabel",
-                    payload = "{\"salaryRecordId\":\"$recordId\",\"status\":\"$status\"}",
+                    title = "💰 Зарплата выплачена",
+                    message = "Зарплата за ${updateResult.month}.${updateResult.year} выплачена. Сумма: ${"%.2f".format(updateResult.amount)}",
+                    payload = "{\"salaryRecordId\":\"$recordId\",\"year\":${updateResult.year},\"month\":${updateResult.month},\"status\":\"paid\",\"amount\":${updateResult.amount}}",
                     preferenceKey = "payroll"
                 )
-                call.respond(HttpStatusCode.OK)
             }
 
+            call.respond(HttpStatusCode.OK)
         }
     }
 }
