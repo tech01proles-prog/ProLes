@@ -160,17 +160,10 @@ internal fun Route.businessTripRoutes() {
         get("/all") {
             val session = call.checkBusinessTripSession() ?: return@get
 
-            val canViewAll =
-                session.role in setOf(
-                    "superadmin",
-                    "admin",
-                    "director",
-                    "logist"
-                ) ||
-                    PermissionMiddleware.canView(
-                        session.userId,
-                        Permission.BUSINESS_TRIPS_ALL
-                    )
+            val canViewAll = PermissionMiddleware.canView(
+                session.userId,
+                Permission.BUSINESS_TRIPS_ALL
+            )
 
             if (!canViewAll) {
                 return@get call.respond(
@@ -202,12 +195,7 @@ internal fun Route.businessTripRoutes() {
 
             if (
                 requestedUserId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director",
-                    "logist"
-                )
+                !PermissionMiddleware.canView(session.userId, Permission.BUSINESS_TRIPS_MANAGE_ALL)
             ) {
                 return@get call.respond(
                     HttpStatusCode.Forbidden,
@@ -233,7 +221,7 @@ internal fun Route.businessTripRoutes() {
 
         post("/admin/retroactive") {
             val session = call.checkBusinessTripSession() ?: return@post
-            if (session.role != "superadmin") {
+            if (!PermissionMiddleware.canCreate(session.userId, Permission.BUSINESS_TRIPS_RETROACTIVE)) {
                 return@post call.respond(HttpStatusCode.Forbidden, "Только супер-администратор может создавать прошедшие командировки")
             }
 
@@ -405,7 +393,7 @@ internal fun Route.businessTripRoutes() {
             val userId = trip.userId.toBusinessTripUuidOrNull() ?: session.userId
             if (
                 userId != session.userId &&
-                session.role !in setOf("superadmin", "admin", "director", "logist")
+                !PermissionMiddleware.canCreate(session.userId, Permission.BUSINESS_TRIPS_MANAGE_ALL)
             ) {
                 return@post call.respond(HttpStatusCode.Forbidden, "Access denied")
             }
@@ -588,12 +576,7 @@ internal fun Route.businessTripRoutes() {
 
             if (
                 userId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director",
-                    "logist"
-                )
+                !PermissionMiddleware.canCreate(session.userId, Permission.BUSINESS_TRIPS_MANAGE_ALL)
             ) {
                 return@post call.respond(
                     HttpStatusCode.Forbidden,
@@ -857,12 +840,7 @@ internal fun Route.businessTripRoutes() {
 
                     if (
                         ownerId != session.userId &&
-                        session.role !in setOf(
-                            "superadmin",
-                            "admin",
-                            "director",
-                            "logist"
-                        )
+                        !PermissionMiddleware.canEdit(session.userId, Permission.BUSINESS_TRIPS_MANAGE_ALL)
                     ) {
                         throw SecurityException("Access denied")
                     }
@@ -984,12 +962,7 @@ internal fun Route.businessTripRoutes() {
 
                 if (
                     ownerId != session.userId &&
-                    session.role !in setOf(
-                        "superadmin",
-                        "admin",
-                        "director",
-                        "logist"
-                    )
+                    !PermissionMiddleware.canEdit(session.userId, Permission.BUSINESS_TRIPS_MANAGE_ALL)
                 ) {
                     return@transaction BusinessTripResult.FORBIDDEN
                 }
@@ -1076,12 +1049,7 @@ internal fun Route.businessTripRoutes() {
 
                 if (
                     ownerId != session.userId &&
-                    session.role !in setOf(
-                        "superadmin",
-                        "admin",
-                        "director",
-                        "logist"
-                    )
+                    !PermissionMiddleware.canDelete(session.userId, Permission.BUSINESS_TRIPS_MANAGE_ALL)
                 ) {
                     return@transaction BusinessTripResult.FORBIDDEN
                 }

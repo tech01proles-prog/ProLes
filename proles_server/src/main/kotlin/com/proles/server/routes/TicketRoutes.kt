@@ -217,9 +217,10 @@ internal fun Route.ticketRoutes() {
                 return@delete call.respond(HttpStatusCode.NotFound, "Ticket not found")
             }
 
-            // Проверка прав: удалить может только загрузивший или admin/superadmin
-            if (session.role !in listOf("admin", "superadmin", "director") &&
-                ticket[TicketsTable.uploadedBy].value != session.userId) {
+            if (
+                !PermissionMiddleware.canDelete(session.userId, Permission.TICKETS_MANAGE_ALL) &&
+                ticket[TicketsTable.uploadedBy].value != session.userId
+            ) {
                 return@delete call.respond(HttpStatusCode.Forbidden, "Cannot delete another user's ticket")
             }
 
@@ -807,7 +808,7 @@ internal fun Route.ticketRoutes() {
                     .singleOrNull()
             } ?: return@get call.respond(HttpStatusCode.NotFound, "Ticket not found")
 
-            val allowed = session.role in listOf("admin", "superadmin", "director") ||
+            val allowed = PermissionMiddleware.canView(session.userId, Permission.TICKETS_ALL_VIEW) ||
                 ticket[TicketsTable.uploadedBy].value == session.userId ||
                 transaction {
                     TicketRecipientsTable.selectAll()
@@ -845,7 +846,7 @@ internal fun Route.ticketRoutes() {
             val session = call.checkTicketSession() ?: return@get
             val ticketId = runCatching { UUID.fromString(call.parameters["ticketId"]) }.getOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid ticketId")
             val ticket = transaction { TicketsTable.selectAll().where { TicketsTable.id eq ticketId }.limit(1).singleOrNull() } ?: return@get call.respond(HttpStatusCode.NotFound, "Ticket not found")
-            val allowed = session.role in listOf("admin", "superadmin", "director") || ticket[TicketsTable.uploadedBy].value == session.userId || transaction { TicketRecipientsTable.selectAll().where { (TicketRecipientsTable.ticketId eq ticketId) and (TicketRecipientsTable.userId eq session.userId) }.limit(1).any() }
+            val allowed = PermissionMiddleware.canView(session.userId, Permission.TICKETS_ALL_VIEW) || ticket[TicketsTable.uploadedBy].value == session.userId || transaction { TicketRecipientsTable.selectAll().where { (TicketRecipientsTable.ticketId eq ticketId) and (TicketRecipientsTable.userId eq session.userId) }.limit(1).any() }
             if (!allowed) return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
             val storedPath = ticket[TicketsTable.receiptPath]
                 ?: transaction {
@@ -890,7 +891,7 @@ internal fun Route.ticketRoutes() {
                     .where { TicketsTable.id eq ticketId }
                     .limit(1)
                     .singleOrNull() ?: return@transaction null
-                val allowed = session.role in listOf("admin", "superadmin", "director") ||
+                val allowed = PermissionMiddleware.canView(session.userId, Permission.TICKETS_ALL_VIEW) ||
                     ticket[TicketsTable.uploadedBy].value == session.userId ||
                     TicketRecipientsTable.selectAll().where {
                         (TicketRecipientsTable.ticketId eq ticketId) and

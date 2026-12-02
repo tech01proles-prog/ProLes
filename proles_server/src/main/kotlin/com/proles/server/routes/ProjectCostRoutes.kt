@@ -1,5 +1,6 @@
 package com.proles.server.routes
 
+import com.proles.server.config.PermissionMiddleware
 import com.proles.server.config.PermissionMiddleware.checkPermission
 import com.proles.server.data.ExpensesTable
 import com.proles.server.data.ProjectRealizationCostsTable
@@ -38,6 +39,7 @@ import kotlinx.datetime.LocalDate as KtLocalDate
 @Serializable
 private data class PaidSalaryCostDto(
     val userId: String,
+    val userName: String,
     val year: Int,
     val month: Int,
     val amount: Double,
@@ -48,6 +50,8 @@ private data class PaidSalaryCostDto(
 @Serializable
 private data class ProjectCostExpenseDto(
     val id: String,
+    val userId: String,
+    val employeeName: String,
     val projectId: String?,
     val projectName: String,
     val subprojectId: String?,
@@ -78,6 +82,9 @@ internal fun Route.projectCostRoutes() {
             if (fromKey > toKey) return@get call.respond(HttpStatusCode.BadRequest, "Invalid period range")
 
             val result = transaction {
+                val employeeNames = UsersTable.selectAll()
+                    .associate { it[UsersTable.id].value to it[UsersTable.name] }
+
                 // A draft payroll is still a valid calculation for project cost. A later
                 // approval/payment updates the same user/month record instead of duplicating it.
                 SalaryRecordsTable.selectAll().mapNotNull { row ->
@@ -97,6 +104,7 @@ internal fun Route.projectCostRoutes() {
                         }
                         PaidSalaryCostDto(
                             userId = row[SalaryRecordsTable.userId].value.toString(),
+                            userName = employeeNames[row[SalaryRecordsTable.userId].value].orEmpty(),
                             year = year,
                             month = month,
                             amount = row[SalaryRecordsTable.totalAmount],
@@ -267,11 +275,13 @@ internal fun Route.projectCostRoutes() {
                     .associate { it[ProjectsTable.id].value.toString() to it[ProjectsTable.name] }
                 val subprojectNames = SubprojectsTable.selectAll()
                     .associate { it[SubprojectsTable.id].value.toString() to it[SubprojectsTable.name] }
+                val employeeNames = UsersTable.selectAll()
+                    .associate { it[UsersTable.id].value to it[UsersTable.name] }
 
                 ExpensesTable.selectAll().mapNotNull { row ->
                     val date = row[ExpensesTable.date]
                     val directorOnly = row[ExpensesTable.expenseScope] == "DIRECTOR"
-                    val canViewDirectorExpense = session.role in setOf("superadmin", "admin", "director")
+                    val canViewDirectorExpense = PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
                     if (
                         row[ExpensesTable.deletedAt] != null ||
                         date < fromDate ||
@@ -284,6 +294,8 @@ internal fun Route.projectCostRoutes() {
                         val subprojectId = row[ExpensesTable.subprojectId]?.value?.toString()
                         ProjectCostExpenseDto(
                             id = row[ExpensesTable.id].value.toString(),
+                            userId = row[ExpensesTable.userId].value.toString(),
+                            employeeName = employeeNames[row[ExpensesTable.userId].value].orEmpty(),
                             projectId = projectId,
                             projectName = projectId?.let { projectNames[it] }.orEmpty(),
                             subprojectId = subprojectId,

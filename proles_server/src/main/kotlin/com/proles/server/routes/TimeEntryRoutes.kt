@@ -1,5 +1,6 @@
 package com.proles.server.routes
 
+import com.proles.server.config.PermissionMiddleware
 import com.proles.server.config.PermissionMiddleware.checkPermission
 import com.proles.server.data.TimeEntriesTable
 import com.proles.server.model.Permission
@@ -33,7 +34,7 @@ internal fun Route.timeEntryRoutes() {
     route("/api/v1/entries") {
         get("/all") {
             val session = call.requireSession() ?: return@get
-            if (session.role !in setOf("superadmin", "admin", "director")) {
+            if (!PermissionMiddleware.canView(session.userId, Permission.TIMESHEET_ALL)) {
                 return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
             }
 
@@ -101,12 +102,7 @@ internal fun Route.timeEntryRoutes() {
                 )
 
             if (
-                userId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director"
-                )
+                userId != session.userId && !PermissionMiddleware.canView(session.userId, Permission.TIMESHEET_ALL)
             ) {
                 return@get call.respond(
                     HttpStatusCode.Forbidden,
@@ -210,12 +206,7 @@ internal fun Route.timeEntryRoutes() {
             }
 
             if (
-                userId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director"
-                )
+                userId != session.userId && !PermissionMiddleware.canCreate(session.userId, Permission.TIMESHEET_ALL)
             ) {
                 return@post call.respond(
                     HttpStatusCode.Forbidden,
@@ -326,12 +317,7 @@ internal fun Route.timeEntryRoutes() {
             }
 
             if (
-                userId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director"
-                )
+                userId != session.userId && !PermissionMiddleware.canEdit(session.userId, Permission.TIMESHEET_ALL)
             ) {
                 return@put call.respond(
                     HttpStatusCode.Forbidden,
@@ -446,13 +432,8 @@ internal fun Route.timeEntryRoutes() {
                     ?: return@transaction 0
 
                 if (
-                    existing[TimeEntriesTable.userId].value !=
-                    session.userId &&
-                    session.role !in setOf(
-                        "superadmin",
-                        "admin",
-                        "director"
-                    )
+                    existing[TimeEntriesTable.userId].value != session.userId &&
+                    !PermissionMiddleware.canDelete(session.userId, Permission.TIMESHEET_ALL)
                 ) {
                     return@transaction -1
                 }

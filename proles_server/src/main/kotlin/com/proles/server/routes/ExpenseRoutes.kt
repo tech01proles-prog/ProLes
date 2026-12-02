@@ -244,7 +244,7 @@ internal fun Route.expenseRoutes() {
             val scope = expenseWithProject[ExpensesTable.expenseScope]
             if (
                 scope == "DIRECTOR" &&
-                session.role !in directorExpenseRoles
+                !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
             ) {
                 call.respond(
                     HttpStatusCode.Forbidden,
@@ -258,7 +258,7 @@ internal fun Route.expenseRoutes() {
             val projectName = expenseWithProject.getOrNull(ProjectsTable.name).orEmpty().ifBlank { "Без проекта" }
 
             val canUploadForeignExpense =
-                session.role in directorExpenseRoles
+                PermissionMiddleware.canEdit(session.userId, Permission.EXPENSES_MANAGE_ALL)
 
             if (
                 expenseUserId != session.userId &&
@@ -421,7 +421,7 @@ internal fun Route.expenseRoutes() {
 
             if (
                 expense[ExpensesTable.expenseScope] == "DIRECTOR" &&
-                session.role !in directorExpenseRoles
+                !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
             ) {
                 return@get call.respond(
                     HttpStatusCode.Forbidden,
@@ -431,7 +431,7 @@ internal fun Route.expenseRoutes() {
 
 
             val expenseUserId = expense[ExpensesTable.userId].value
-            val canViewForeignExpense = session.role in listOf("admin", "director", "superadmin")
+            val canViewForeignExpense = PermissionMiddleware.canView(session.userId, Permission.EXPENSES_ALL)
             if (expenseUserId != session.userId && !canViewForeignExpense) {
                 call.respond(HttpStatusCode.Forbidden, "Access denied")
                 return@get
@@ -484,11 +484,16 @@ internal fun Route.expenseRoutes() {
                 return@get call.respond(HttpStatusCode.NotFound, "Receipt not found")
             }
 
-            val canViewDirectorExpense = session.role in directorExpenseRoles
-            if (expense[ExpensesTable.expenseScope] == "DIRECTOR" && !canViewDirectorExpense) {
+            if (
+                expense[ExpensesTable.expenseScope] == "DIRECTOR" &&
+                !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
+            ) {
                 return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
             }
-            if (expense[ExpensesTable.userId].value != session.userId && !canViewDirectorExpense) {
+            if (
+                expense[ExpensesTable.userId].value != session.userId &&
+                !PermissionMiddleware.canView(session.userId, Permission.EXPENSES_ALL)
+            ) {
                 return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
             }
 
@@ -539,8 +544,17 @@ internal fun Route.expenseRoutes() {
             }
 
             val expenseUserId = receipt[ExpensesTable.userId].value
-            val canEditForeignExpense = session.role in listOf("admin", "director", "superadmin")
-            if (expenseUserId != session.userId && !canEditForeignExpense) {
+            if (
+                receipt[ExpensesTable.expenseScope] == "DIRECTOR" &&
+                !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
+            ) {
+                call.respond(HttpStatusCode.Forbidden, "Access denied")
+                return@delete
+            }
+            if (
+                expenseUserId != session.userId &&
+                !PermissionMiddleware.canEdit(session.userId, Permission.EXPENSES_MANAGE_ALL)
+            ) {
                 call.respond(HttpStatusCode.Forbidden, "Access denied")
                 return@delete
             }
@@ -614,7 +628,7 @@ internal fun Route.expenseRoutes() {
                         (ExpensesTable.date lessEq dateTo)
                 }
 
-                if (session.role !in directorExpenseRoles) {
+                if (!PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)) {
                     condition = condition and
                         (ExpensesTable.expenseScope eq "GENERAL")
                 }
@@ -644,7 +658,7 @@ internal fun Route.expenseRoutes() {
 
             if (
                 requestedUserId != session.userId &&
-                session.role !in directorExpenseRoles
+                !PermissionMiddleware.canView(session.userId, Permission.EXPENSES_ALL)
             ) {
                 return@get call.respond(
                     HttpStatusCode.Forbidden,
@@ -687,7 +701,7 @@ internal fun Route.expenseRoutes() {
                         (ExpensesTable.date lessEq dateTo)
                 }
 
-                if (session.role !in directorExpenseRoles) {
+                if (!PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)) {
                     condition = condition and
                         (ExpensesTable.expenseScope eq "GENERAL")
                 }
@@ -738,7 +752,7 @@ internal fun Route.expenseRoutes() {
 
             if (
                 userId != session.userId &&
-                session.role !in directorExpenseRoles
+                !PermissionMiddleware.canCreate(session.userId, Permission.EXPENSES_MANAGE_ALL)
             ) {
                 return@post call.respond(
                     HttpStatusCode.Forbidden,
@@ -921,14 +935,14 @@ internal fun Route.expenseRoutes() {
 
                     if (
                         ownerId != session.userId &&
-                        session.role !in directorExpenseRoles
+                        !PermissionMiddleware.canEdit(session.userId, Permission.EXPENSES_MANAGE_ALL)
                     ) {
                         throw SecurityException("Access denied")
                     }
 
                     if (
                         currentScope == "DIRECTOR" &&
-                        session.role !in directorExpenseRoles
+                        !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
                     ) {
                         throw SecurityException("Access denied")
                     }
@@ -1042,14 +1056,14 @@ internal fun Route.expenseRoutes() {
 
                 if (
                     ownerId != session.userId &&
-                    session.role !in directorExpenseRoles
+                    !PermissionMiddleware.canDelete(session.userId, Permission.EXPENSES_MANAGE_ALL)
                 ) {
                     return@transaction ExpenseDeleteResult.FORBIDDEN
                 }
 
                 if (
                     scope == "DIRECTOR" &&
-                    session.role !in directorExpenseRoles
+                    !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
                 ) {
                     return@transaction ExpenseDeleteResult.FORBIDDEN
                 }

@@ -175,6 +175,14 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
     fun markNotificationRead(id: String) { viewModelScope.launch { repository.markNotificationRead(id) } }
 
     val pendingSyncCount: StateFlow<Int> = repository.pendingSyncCount
+    val failedSyncOperations: StateFlow<List<com.example.prolestimesheet.data.sync.PendingOperation>> =
+        repository.failedSyncOperations
+
+    fun retryFailedSyncOperations() {
+        viewModelScope.launch {
+            repository.retryFailedSyncOperations()
+        }
+    }
 
 
     sealed class UiState {

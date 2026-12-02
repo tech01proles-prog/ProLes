@@ -205,11 +205,7 @@ internal fun Route.incomeRoutes() {
 
             if (
                 userId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director"
-                )
+                !PermissionMiddleware.canView(session.userId, Permission.EXPENSES_ALL)
             ) {
                 return@get call.respond(
                     HttpStatusCode.Forbidden,
@@ -297,11 +293,7 @@ internal fun Route.incomeRoutes() {
 
             if (
                 userId != session.userId &&
-                session.role !in setOf(
-                    "superadmin",
-                    "admin",
-                    "director"
-                )
+                !PermissionMiddleware.canCreate(session.userId, Permission.EXPENSES_MANAGE_ALL)
             ) {
                 return@post call.respond(
                     HttpStatusCode.Forbidden,
@@ -541,11 +533,7 @@ internal fun Route.incomeRoutes() {
 
                     if (
                         ownerId != session.userId &&
-                        session.role !in setOf(
-                            "superadmin",
-                            "admin",
-                            "director"
-                        )
+                        !PermissionMiddleware.canEdit(session.userId, Permission.EXPENSES_MANAGE_ALL)
                     ) {
                         throw SecurityException("Access denied")
                     }
@@ -646,11 +634,7 @@ internal fun Route.incomeRoutes() {
 
                 if (
                     ownerId != session.userId &&
-                    session.role !in setOf(
-                        "superadmin",
-                        "admin",
-                        "director"
-                    )
+                    !PermissionMiddleware.canDelete(session.userId, Permission.EXPENSES_MANAGE_ALL)
                 ) {
                     return@transaction IncomeDeleteResult.FORBIDDEN
                 }

@@ -26,9 +26,11 @@ internal fun Route.notificationRoutes() {
             val session = call.checkSession() ?: return@get
 
             // 🔐 Используем RBAC вместо прямой проверки роли
-            val canViewAll = com.proles.server.config.PermissionMiddleware
-                .canView(session.userId, Permission.NOTIFICATIONS) &&
-                    session.role in listOf("admin", "director", "superadmin")
+            // Общая лента доступна только пользователям с отдельным RBAC-разрешением.
+            val canViewAll = PermissionMiddleware.canView(
+                session.userId,
+                Permission.NOTIFICATIONS_ALL_VIEW
+            )
 
             val list = transaction {
                 val baseQuery = NotificationsTable.selectAll()

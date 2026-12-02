@@ -150,7 +150,7 @@ private fun Route.vacationRoutes() {
 
         post("/{vacationId}/decision") {
             val session = call.checkAbsenceSession() ?: return@post
-            if (session.role !in listOf("superadmin", "director", "admin")) return@post call.respond(HttpStatusCode.Forbidden, "Подтвердить отпуск может руководитель или superadmin")
+            if (!PermissionMiddleware.canEdit(session.userId, Permission.VACATIONS_MANAGE_ALL)) return@post call.respond(HttpStatusCode.Forbidden, "Подтвердить отпуск может руководитель или superadmin")
             val id = runCatching { UUID.fromString(call.parameters["vacationId"]) }.getOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid vacationId")
             val body = try { call.receive<Map<String, String>>() } catch (e: Exception) { return@post call.respond(HttpStatusCode.BadRequest, "Invalid JSON") }
             val approved = body["approved"]?.toBooleanStrictOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, "approved must be true/false")
@@ -208,7 +208,7 @@ private fun Route.vacationRoutes() {
                 ?: return@delete call.respond(HttpStatusCode.BadRequest, "vacationId required")
             val row = transaction { VacationsTable.selectAll().where { VacationsTable.id eq id }.singleOrNull() }
                 ?: return@delete call.respond(HttpStatusCode.NotFound)
-            if (row[VacationsTable.userId].value != session.userId && session.role !in listOf("superadmin", "director", "admin")) return@delete call.respond(HttpStatusCode.Forbidden)
+            if (row[VacationsTable.userId].value != session.userId && !PermissionMiddleware.canDelete(session.userId, Permission.VACATIONS_MANAGE_ALL)) return@delete call.respond(HttpStatusCode.Forbidden)
             transaction { VacationsTable.deleteWhere { VacationsTable.id eq id } }
             call.respond(HttpStatusCode.NoContent)
         }

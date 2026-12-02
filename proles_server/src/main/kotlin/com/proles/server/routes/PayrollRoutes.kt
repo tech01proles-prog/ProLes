@@ -86,9 +86,7 @@ data class PayrollAdjustmentBody(
 )
 
 
-private suspend fun ApplicationCall.checkPayrollSession(
-    vararg allowedRoles: String
-): SessionManager.Session? {
+private suspend fun ApplicationCall.checkPayrollSession(): SessionManager.Session? {
     val token = request.headers["X-Session-Token"]
     val session = SessionManager.validate(token)
 
@@ -97,12 +95,7 @@ private suspend fun ApplicationCall.checkPayrollSession(
         return null
     }
 
-    if (allowedRoles.isNotEmpty() && session.role !in allowedRoles) {
-        respond(HttpStatusCode.Forbidden, "Access denied")
-        return null
-    }
-
-    return session
+payroll unused role filter    return session
 }
 
 private val payrollStatuses =

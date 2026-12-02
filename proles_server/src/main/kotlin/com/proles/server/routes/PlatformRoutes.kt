@@ -1,5 +1,6 @@
 package com.proles.server.routes
 
+import com.proles.server.config.PermissionMiddleware
 import com.proles.server.config.SessionManager
 import com.proles.server.data.*
 import com.proles.server.model.*
@@ -1336,18 +1337,19 @@ private fun parseDateOrNull(value: String): LocalDate? =
     }.getOrNull()
 
 private fun PlatformSession.canManageProjects(): Boolean =
-    role in setOf("superadmin", "admin")
+    PermissionMiddleware.canEdit(id, Permission.PROJECTS)
 
 private fun PlatformSession.canViewAllHours(): Boolean =
-    role in setOf("superadmin", "admin", "director")
+    PermissionMiddleware.canView(id, Permission.TIMESHEET_ALL)
 
 private fun PlatformSession.canManagePayroll(): Boolean =
-    role in setOf("superadmin", "admin", "director")
+    PermissionMiddleware.canEdit(id, Permission.PAYROLL)
 
-private fun PlatformSession.canReadTnpa(): Boolean = true
+private fun PlatformSession.canReadTnpa(): Boolean =
+    PermissionMiddleware.canView(id, Permission.TNPA)
 
 private fun PlatformSession.canManageTnpa(): Boolean =
-    role in setOf("superadmin", "admin")
+    PermissionMiddleware.canEdit(id, Permission.TNPA)
 
 private fun sanitizeFileName(value: String): String =
     value

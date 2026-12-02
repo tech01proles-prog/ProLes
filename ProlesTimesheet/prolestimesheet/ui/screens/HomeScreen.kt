@@ -47,6 +47,7 @@ fun HomeScreen(
     val entries = viewModel?.entries?.collectAsState(initial = emptyList())?.value ?: emptyList()
     val vacations = viewModel?.vacations?.collectAsState(initial = emptyList())?.value ?: emptyList()
     val dayOffs = viewModel?.dayOffs?.collectAsState(initial = emptyList())?.value ?: emptyList()
+    val failedSyncOperations = viewModel?.failedSyncOperations?.collectAsState(initial = emptyList())?.value ?: emptyList()
 
     val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
     val todayEntries = entries.filter { it.date == today && it.userId == user?.id }
@@ -112,6 +113,34 @@ fun HomeScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(firstName.take(1).uppercase(), color = ProlesPrimary, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        if (failedSyncOperations.isNotEmpty() && viewModel != null) {
+            ProlesCard(containerColor = MaterialTheme.colorScheme.errorContainer) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Не удалось синхронизировать: ${failedSyncOperations.size}",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    failedSyncOperations.take(3).forEach { operation ->
+                        Text(
+                            "${operation.operationType}: ${operation.lastError ?: "ошибка отправки"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 2
+                        )
+                    }
+                    Button(
+                        onClick = { viewModel.retryFailedSyncOperations() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Повторить отправку")
+                    }
                 }
             }
         }

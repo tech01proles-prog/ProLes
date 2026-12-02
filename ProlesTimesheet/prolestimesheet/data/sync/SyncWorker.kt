@@ -7,6 +7,8 @@ import androidx.work.WorkerParameters
 import com.example.prolestimesheet.network.ApiClient
 import com.example.prolestimesheet.model.*
 import kotlinx.serialization.json.Json
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 🎯 WorkManager worker, который обрабатывает очередь синхронизации.
@@ -20,12 +22,28 @@ class SyncWorker(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val repository = SyncRepository(context)
 
-    override suspend fun doWork(): Result {
+    companion object {
+        private const val MAX_RETRIES = 10
+        private val executionMutex = Mutex()
+    }
+
+    override suspend fun doWork(): Result =
+        executionMutex.withLock {
+            performSync()
+        }
+
+    private suspend fun performSync(): Result {
         Log.d("SyncWorker", "🔄 Sync started")
 
-        // Проверяем, есть ли токен
+        // Возвращаем незавершённые операции в очередь после внезапного завершения worker.
+        repository.resetProcessing()
+
+        // WorkManager может запуститься в новом процессе, где токен ещё не восстановлен в памяти.
+        ApiClient.initFromSession(applicationContext)
+
+        // Проверяем, есть ли токен. Очередь остаётся сохранённой до следующего входа.
         if (ApiClient.authToken == null) {
-            Log.w("SyncWorker", "⚠️ No auth token, skipping sync")
+            Log.w("SyncWorker", "⚠️ No auth token, keeping queued operations")
             return Result.success()
         }
 
@@ -53,19 +71,17 @@ class SyncWorker(
                 val error = e.message ?: "Unknown error"
                 Log.e("SyncWorker", "❌ ${op.operationType} failed: $error")
 
-                // Если слишком много попыток — удаляем (иначе вечный loop)
-                if (op.retryCount >= 10) {
-                    Log.e("SyncWorker", "💀 Too many retries, dropping operation ${op.id}")
-                    repository.deleteById(op.id)
-                } else {
-                    repository.markAsFailed(op.id, error)
-                }
+                // После 10 неудачных попыток операция остаётся в FAILED
+                // и доступна для просмотра и ручного повтора из главного экрана.
+                repository.markAsFailed(op.id, error, MAX_RETRIES)
             }
         }
 
         Log.d("SyncWorker", "🏁 Sync finished: $successCount success, $failCount failed")
 
-        return if (failCount == 0) Result.success() else Result.retry()
+        // Обрабатываем следующие пакеты больше 50 операций; неудачные попытки
+        // автоматически повторяются, пока не достигнут лимита.
+        return if (repository.getPendingOperations().isNotEmpty()) Result.retry() else Result.success()
     }
 
     /**
@@ -78,47 +94,47 @@ class SyncWorker(
             PendingOperation.OP_CREATE_ENTRY,
             PendingOperation.OP_UPDATE_ENTRY -> {
                 val entry = json.decodeFromString<TimeEntry>(op.payload)
-                ApiClient.updateEntry(entry)  // PUT делает upsert
+                ApiClient.updateEntry(entry).getOrThrow()  // PUT делает upsert
             }
 
             PendingOperation.OP_DELETE_ENTRY -> {
                 val payload = json.decodeFromString<Map<String, String>>(op.payload)
-                ApiClient.deleteEntry(payload["entryId"]!!)
+                ApiClient.deleteEntry(payload["entryId"]!!).getOrThrow()
             }
 
             // ═══════ EXPENSES ═══════
             PendingOperation.OP_CREATE_EXPENSE,
             PendingOperation.OP_UPDATE_EXPENSE -> {
                 val expense = json.decodeFromString<Expense>(op.payload)
-                ApiClient.updateExpense(expense)
+                ApiClient.updateExpense(expense).getOrThrow()
             }
 
             PendingOperation.OP_DELETE_EXPENSE -> {
                 val payload = json.decodeFromString<Map<String, String>>(op.payload)
-                ApiClient.deleteExpense(payload["expenseId"]!!)
+                ApiClient.deleteExpense(payload["expenseId"]!!).getOrThrow()
             }
 
             // ═══════ TRIPS ═══════
             PendingOperation.OP_CREATE_TRIP,
             PendingOperation.OP_UPDATE_TRIP -> {
                 val trip = json.decodeFromString<BusinessTrip>(op.payload)
-                ApiClient.updateBusinessTrip(trip)
+                ApiClient.updateBusinessTrip(trip).getOrThrow()
             }
 
             PendingOperation.OP_DELETE_TRIP -> {
                 val payload = json.decodeFromString<Map<String, String>>(op.payload)
-                ApiClient.deleteBusinessTrip(payload["tripId"]!!)
+                ApiClient.deleteBusinessTrip(payload["tripId"]!!).getOrThrow()
             }
 
             // ═══════ VACATIONS ═══════
             PendingOperation.OP_CREATE_VACATION -> {
                 val vacation = json.decodeFromString<VacationPeriod>(op.payload)
-                ApiClient.submitVacation(vacation)
+                ApiClient.submitVacation(vacation).getOrThrow()
             }
 
             PendingOperation.OP_DELETE_VACATIONS -> {
                 val payload = json.decodeFromString<Map<String, String>>(op.payload)
-                ApiClient.deleteAllVacations(payload["userId"]!!)
+                ApiClient.deleteAllVacations(payload["userId"]!!).getOrThrow()
             }
 
             // ═══════ DAY OFFS ═══════
@@ -128,7 +144,7 @@ class SyncWorker(
                     userId = payload["userId"]!!,
                     date = kotlinx.datetime.LocalDate.parse(payload["date"]!!)
                 )
-                ApiClient.createDayOff(dayOff)
+                ApiClient.createDayOff(dayOff).getOrThrow()
             }
 
             PendingOperation.OP_DELETE_DAYOFF -> {
@@ -136,19 +152,19 @@ class SyncWorker(
                 ApiClient.deleteDayOff(
                     payload["userId"]!!,
                     kotlinx.datetime.LocalDate.parse(payload["date"]!!)
-                )
+                ).getOrThrow()
             }
 
             // ═══════ PROJECTS ═══════
             PendingOperation.OP_CREATE_PROJECT,
             PendingOperation.OP_UPDATE_PROJECT -> {
                 val project = json.decodeFromString<Project>(op.payload)
-                ApiClient.updateProject(project)
+                ApiClient.updateProject(project).getOrThrow()
             }
 
             PendingOperation.OP_DELETE_PROJECT -> {
                 val payload = json.decodeFromString<Map<String, String>>(op.payload)
-                ApiClient.deleteProject(payload["projectId"]!!)
+                ApiClient.deleteProject(payload["projectId"]!!).getOrThrow()
             }
 
             else -> throw IllegalArgumentException("Unknown operation type: ${op.operationType}")

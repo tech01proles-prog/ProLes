@@ -236,6 +236,11 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
     };
   }, [receiptViewerItems]);
 
+  const closeReceiptViewer = useCallback(() => {
+    setReceiptViewerExpenseId(null);
+    setReceiptViewerItems([]);
+  }, []);
+
   const uploadFilesToExpense = useCallback(async (expenseId: string, files: File[]) => {
     for (const file of files) {
       const base64 = await fileToBase64(file);
@@ -1337,14 +1342,14 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       )}
 
       {receiptViewerExpenseId && createPortal(
-        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4" onClick={() => setReceiptViewerExpenseId(null)}>
+        <div className="fixed inset-0 z-[70] bg-black/60 flex items-center justify-center p-4" onClick={closeReceiptViewer}>
           <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-auto shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-800">
               <div>
                 <h2 className="text-lg font-bold">Чеки расхода</h2>
                 <p className="text-sm text-slate-500">{receiptViewerItems.length} файл(ов)</p>
               </div>
-              <button onClick={() => setReceiptViewerExpenseId(null)} className="text-slate-500 text-xl">✕</button>
+              <button onClick={closeReceiptViewer} className="text-slate-500 text-xl">✕</button>
             </div>
             <div className="p-5">
               {receiptLoading ? (

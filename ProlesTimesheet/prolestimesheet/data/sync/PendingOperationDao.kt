@@ -14,9 +14,21 @@ interface PendingOperationDao {
     @Query("SELECT COUNT(*) FROM pending_operations WHERE status = 'PENDING'")
     fun observePendingCount(): Flow<Int>
 
-    /** Получить все pending операции для синхронизации */
+    /** Получить пакет операций для синхронизации */
     @Query("SELECT * FROM pending_operations WHERE status = 'PENDING' ORDER BY createdAt ASC LIMIT 50")
     suspend fun getPendingOperations(): List<PendingOperation>
+
+    /** Показываем операции, которые требуют внимания пользователя. */
+    @Query("SELECT * FROM pending_operations WHERE status = 'FAILED' ORDER BY createdAt DESC")
+    fun observeFailedOperations(): Flow<List<PendingOperation>>
+
+    /** Восстанавливаем операции, прерванные закрытием приложения или процессом ОС. */
+    @Query("UPDATE pending_operations SET status = 'PENDING' WHERE status = 'PROCESSING'")
+    suspend fun resetProcessing()
+
+    /** Разрешаем пользователю вручную повторить отправку неудачных операций. */
+    @Query("UPDATE pending_operations SET status = 'PENDING', retryCount = 0, lastError = NULL WHERE status = 'FAILED'")
+    suspend fun retryFailedOperations()
 
     /** Вставить новую операцию */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -28,13 +40,16 @@ interface PendingOperationDao {
 
     /** Увеличить retry count и вернуть в pending */
     @Query("""
-        UPDATE pending_operations 
-        SET status = 'PENDING', 
-            retryCount = retryCount + 1, 
+        UPDATE pending_operations
+        SET status = CASE
+                WHEN retryCount + 1 >= :maxAttempts THEN 'FAILED'
+                ELSE 'PENDING'
+            END,
+            retryCount = retryCount + 1,
             lastError = :error
         WHERE id = :id
     """)
-    suspend fun markAsFailed(id: String, error: String)
+    suspend fun markAsFailed(id: String, error: String, maxAttempts: Int)
 
     /** Удалить после успешной синхронизации */
     @Query("DELETE FROM pending_operations WHERE id = :id")

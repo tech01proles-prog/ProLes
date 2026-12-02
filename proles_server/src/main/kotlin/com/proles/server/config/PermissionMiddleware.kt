@@ -47,32 +47,15 @@ object PermissionMiddleware {
         permission: Permission,
         action: String = "view"
     ): Boolean {
-        // 1. Получаем сессию (аналог checkSession)
-        val token = this.request.headers["X-Session-Token"]
-        val session = SessionManager.validate(token)
+        val session = SessionManager.validate(request.headers["X-Session-Token"])
         if (session == null) {
-            this.respond(HttpStatusCode.Unauthorized, "Session expired")
+            respond(HttpStatusCode.Unauthorized, "Session expired")
             return false
         }
 
-        // 2. Супер-админ имеет все права
-        if (session.role == "superadmin") return true
-
-        // 3. Получаем права (из кеша или БД)
-        val userPermissions = getPermissionsForUser(session.userId, session.role)
-
-        // 4. Проверяем конкретное действие
-        val actions = userPermissions[permission.key]
-        val allowed = when (action) {
-            "view" -> actions?.canView ?: false
-            "create" -> actions?.canCreate ?: false
-            "edit" -> actions?.canEdit ?: false
-            "delete" -> actions?.canDelete ?: false
-            else -> false
-        }
-
+        val allowed = hasPermission(session.userId, permission, action)
         if (!allowed) {
-            this.respond(
+            respond(
                 HttpStatusCode.Forbidden,
                 mapOf(
                     "error" to "access_denied",
@@ -83,58 +66,51 @@ object PermissionMiddleware {
             )
             return false
         }
-
         return true
     }
 
     /**
-     * Удобные методы для проверки конкретных действий.
-     * Возвращают Boolean без отправки 403 (для серверных проверок без auto-respond).
+     * Единая проверка прав для маршрутов, которым нужно самостоятельно
+     * выбрать ответ HTTP (например, вернуть Forbidden внутри транзакции).
      */
-    fun canView(userId: UUID, permission: Permission): Boolean {
-        if (isSuperAdmin(userId)) return true
-        val actions = getPermissionsForUser(userId, getUserRole(userId))
-        return actions[permission.key]?.canView ?: false
-    }
-
-    fun canCreate(userId: UUID, permission: Permission): Boolean {
-        if (isSuperAdmin(userId)) return true
-        val actions = getPermissionsForUser(userId, getUserRole(userId))
-        return actions[permission.key]?.canCreate ?: false
-    }
-
-    fun canEdit(userId: UUID, permission: Permission): Boolean {
-        if (isSuperAdmin(userId)) return true
-        val actions = getPermissionsForUser(userId, getUserRole(userId))
-        return actions[permission.key]?.canEdit ?: false
-    }
-
-    fun canDelete(userId: UUID, permission: Permission): Boolean {
-        if (isSuperAdmin(userId)) return true
-        val actions = getPermissionsForUser(userId, getUserRole(userId))
-        return actions[permission.key]?.canDelete ?: false
-    }
-
-    private fun isSuperAdmin(userId: UUID): Boolean {
-        return transaction {
-            UsersTable.selectAll().where { UsersTable.id eq userId }
-                .singleOrNull()?.get(UsersTable.role) == "superadmin"
+    fun hasPermission(userId: UUID, permission: Permission, action: String): Boolean {
+        val role = getUserRole(userId)
+        if (role == "superadmin") return true
+        val actions = getPermissionsForUser(userId, role)[permission.key] ?: return false
+        return when (action) {
+            "view" -> actions.canView
+            "create" -> actions.canCreate
+            "edit" -> actions.canEdit
+            "delete" -> actions.canDelete
+            else -> false
         }
     }
 
-    private fun getUserRole(userId: UUID): String {
-        return transaction {
+    fun canView(userId: UUID, permission: Permission): Boolean =
+        hasPermission(userId, permission, "view")
+
+    fun canCreate(userId: UUID, permission: Permission): Boolean =
+        hasPermission(userId, permission, "create")
+
+    fun canEdit(userId: UUID, permission: Permission): Boolean =
+        hasPermission(userId, permission, "edit")
+
+    fun canDelete(userId: UUID, permission: Permission): Boolean =
+        hasPermission(userId, permission, "delete")
+
+    private fun getUserRole(userId: UUID): String =
+        transaction {
             UsersTable.selectAll().where { UsersTable.id eq userId }
-                .singleOrNull()?.get(UsersTable.role) ?: "employee"
+                .singleOrNull()?.get(UsersTable.role)?.trim()?.lowercase() ?: "employee"
         }
-    }
 
     /**
      * Публичный метод для API: возвращает права пользователя.
-     * Формат ответа: Map<permissionKey, Map<action, Boolean>>
+     * Роль всегда читается из БД, а не берётся из потенциально устаревшей сессии.
      */
     fun getPermissionsPublic(userId: UUID, role: String): Map<String, Map<String, Boolean>> {
-        val actions = getPermissionsForUser(userId, role)
+        val currentRole = getUserRole(userId)
+        val actions = getPermissionsForUser(userId, currentRole)
         return actions.mapValues { (_, a) ->
             mapOf(
                 "canView" to a.canView,
@@ -145,7 +121,6 @@ object PermissionMiddleware {
         }
     }
 
-
     /**
      * Получение всех прав пользователя с кешированием.
      */
@@ -153,17 +128,20 @@ object PermissionMiddleware {
         userId: UUID,
         role: String
     ): Map<String, Actions> {
+        val normalizedRole = role.trim().lowercase()
         val now = System.currentTimeMillis()
         val cached = cache[userId]
 
-        // Используем кеш, если он свежий
-        if (cached != null && (now - cached.timestamp) < CACHE_TTL_MS) {
+        if (
+            cached != null &&
+            cached.role == normalizedRole &&
+            (now - cached.timestamp) < CACHE_TTL_MS
+        ) {
             return cached.permissions
         }
 
-        // Иначе загружаем из БД
-        val permissions = transaction { loadPermissionsFromDb(userId, role) }
-        cache[userId] = CachedPermissions(permissions, role, now)
+        val permissions = transaction { loadPermissionsFromDb(userId, normalizedRole) }
+        cache[userId] = CachedPermissions(permissions, normalizedRole, now)
         return permissions
     }
 

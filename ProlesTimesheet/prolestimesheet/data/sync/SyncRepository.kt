@@ -18,6 +18,12 @@ class SyncRepository(context: Context) {
     /** Наблюдаем за всеми операциями (для отладки UI) */
     fun observeAll(): Flow<List<PendingOperation>> = dao.observeAll()
 
+    fun observeFailedOperations(): Flow<List<PendingOperation>> = dao.observeFailedOperations()
+
+    suspend fun resetProcessing() = dao.resetProcessing()
+
+    suspend fun retryFailedOperations() = dao.retryFailedOperations()
+
     /** Добавляем операцию в очередь */
     suspend fun enqueue(operation: PendingOperation) {
         // 🎯 Оптимизация: если это UPDATE/DELETE существующей сущности,
@@ -38,7 +44,8 @@ class SyncRepository(context: Context) {
 
     suspend fun markAsProcessing(id: String) = dao.markAsProcessing(id)
 
-    suspend fun markAsFailed(id: String, error: String) = dao.markAsFailed(id, error)
+    suspend fun markAsFailed(id: String, error: String, maxAttempts: Int) =
+        dao.markAsFailed(id, error, maxAttempts)
 
     suspend fun deleteById(id: String) = dao.deleteById(id)
 

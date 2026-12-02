@@ -73,8 +73,17 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
     private val _userPermissions = MutableStateFlow<com.example.prolestimesheet.model.UserEffectivePermissions>(emptyMap())
     val userPermissionsFlow: StateFlow<com.example.prolestimesheet.model.UserEffectivePermissions> = _userPermissions.asStateFlow()
 
-    val pendingSyncCount: StateFlow<Int> = SyncRepository(context).observePendingCount()
-        .stateIn( kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main), SharingStarted.Lazily, 0)
+    val pendingSyncCount: StateFlow<Int> = syncRepository.observePendingCount()
+        .stateIn(CoroutineScope(Dispatchers.Main), SharingStarted.Lazily, 0)
+
+    val failedSyncOperations: StateFlow<List<com.example.prolestimesheet.data.sync.PendingOperation>> =
+        syncRepository.observeFailedOperations()
+            .stateIn(CoroutineScope(Dispatchers.Main), SharingStarted.Lazily, emptyList())
+
+    suspend fun retryFailedSyncOperations() {
+        syncRepository.retryFailedOperations()
+        SyncQueue.scheduleSync(context, force = true)
+    }
 
     init {
         kotlinx.coroutines.runBlocking {

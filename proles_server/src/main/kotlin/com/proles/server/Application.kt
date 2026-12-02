@@ -1,6 +1,7 @@
 package com.proles.server
 
 import com.proles.server.config.DatabaseFactory
+import com.proles.server.config.PermissionMiddleware
 import com.proles.server.config.SessionManager
 import com.proles.server.config.EmailService
 import com.proles.server.routes.authRoutes
@@ -35,6 +36,7 @@ import org.jetbrains.exposed.sql.update
 import java.io.File
 import org.jetbrains.exposed.sql.deleteWhere
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpMethod
 import io.ktor.server.plugins.cors.routing.CORS
 
@@ -284,11 +286,16 @@ fun Application.module() {
             if (expense[ExpensesTable.deletedAt] != null) {
                 return@get call.respond(HttpStatusCode.NotFound)
             }
-            val roleCanViewDirectorExpenses = session.role in setOf("superadmin", "admin", "director")
-            if (expense[ExpensesTable.expenseScope] == "DIRECTOR" && !roleCanViewDirectorExpenses) {
+            if (
+                expense[ExpensesTable.expenseScope] == "DIRECTOR" &&
+                !PermissionMiddleware.canView(session.userId, Permission.DIRECTOR_EXPENSES)
+            ) {
                 return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
             }
-            if (expense[ExpensesTable.userId].value != session.userId && !roleCanViewDirectorExpenses) {
+            if (
+                expense[ExpensesTable.userId].value != session.userId &&
+                !PermissionMiddleware.canView(session.userId, Permission.EXPENSES_ALL)
+            ) {
                 return@get call.respond(HttpStatusCode.Forbidden, "Access denied")
             }
 
@@ -328,98 +335,178 @@ private fun initDefaultRoles() {
                 "displayName" to "Супер-админ",
                 "description" to "Полный доступ ко всему",
                 "permissions" to mapOf(
-                    "timesheet"             to Actions(true, true, true, true),
-                    "projects"              to Actions(true, true, true, true),
-                    "employees"             to Actions(true, true, true, true),
-                    "payroll"               to Actions(true, true, true, true),
-                    "expenses_all"          to Actions(true, true, true, true),
-                    "business_trips_all"    to Actions(true, true, true, true),
-                    "vacations_all"         to Actions(true, true, true, true),
-                    "dayoffs_all"           to Actions(true, true, true, true),
-                    "notifications"         to Actions(true, false, false, false),
-                    "analytics"             to Actions(true, false, false, false),
-                    "cost_calculation"      to Actions(true, true, true, true),
-                    "tickets"               to Actions(true, true, true, true),
-                    "permissions"           to Actions(true, true, true, true),
+                    "timesheet" to Actions(true, true, true, true),
+                    "timesheet_all" to Actions(true, true, true, true),
+                    "projects" to Actions(true, true, true, true),
+                    "tnpa" to Actions(true, true, true, true),
+                    "employees" to Actions(true, true, true, true),
+                    "payroll" to Actions(true, true, true, true),
+                    "expenses_all" to Actions(true, true, true, true),
+                    "expenses_manage_all" to Actions(true, true, true, true),
+                    "director_expenses" to Actions(true, true, true, true),
+                    "business_trips_all" to Actions(true, true, true, true),
+                    "business_trips_manage_all" to Actions(true, true, true, true),
+                    "business_trips_retroactive" to Actions(true, true, true, true),
+                    "vacations_all" to Actions(true, true, true, true),
+                    "vacations_manage_all" to Actions(true, true, true, true),
+                    "dayoffs_all" to Actions(true, true, true, true),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(true, false, false, false),
+                    "analytics" to Actions(true, false, false, false),
+                    "cost_calculation" to Actions(true, true, true, true),
+                    "tickets" to Actions(true, true, true, true),
+                    "tickets_all_view" to Actions(true, false, false, false),
+                    "tickets_manage_all" to Actions(true, true, true, true),
+                    "permissions" to Actions(true, true, true, true)
                 )
             ),
             "admin" to mapOf(
                 "displayName" to "Администратор",
                 "description" to "Управление проектами, сотрудниками и финансами",
                 "permissions" to mapOf(
-                    "timesheet"             to Actions(true, true, true, true),
-                    "projects"              to Actions(true, true, true, true),   // полный доступ к проектам
-                    "employees"             to Actions(true, true, false, false), // создание/просмотр, без редактирования/удаления
-                    "payroll"               to Actions(true, true, true, false),  // может считать и изменять, но не удалять
-                    "expenses_all"          to Actions(true, true, false, false), // создание/просмотр всех расходов
-                    "business_trips_all"    to Actions(true, true, false, false),
-                    "vacations_all"         to Actions(true, true, false, false),
-                    "dayoffs_all"           to Actions(true, true, false, false),
-                    "notifications"         to Actions(true, false, false, false),
-                    "analytics"             to Actions(true, false, false, false),
-                    "cost_calculation"      to Actions(true, false, false, false),
-                    "tickets"               to Actions(true, true, true, true),   // полный доступ к билетам
-                    "permissions"           to Actions(true, false, true, false), // может редактировать права, но не создавать/удалять роли
+                    "timesheet" to Actions(true, true, true, true),
+                    "timesheet_all" to Actions(true, true, true, true),
+                    "projects" to Actions(true, true, true, true),
+                    "tnpa" to Actions(true, true, true, true),
+                    "employees" to Actions(true, true, false, false),
+                    "payroll" to Actions(true, true, true, false),
+                    "expenses_all" to Actions(true, true, false, false),
+                    "expenses_manage_all" to Actions(true, true, true, true),
+                    "director_expenses" to Actions(true, true, true, true),
+                    "business_trips_all" to Actions(true, true, false, false),
+                    "business_trips_manage_all" to Actions(true, true, true, true),
+                    "business_trips_retroactive" to Actions(false, false, false, false),
+                    "vacations_all" to Actions(true, true, false, false),
+                    "vacations_manage_all" to Actions(true, true, true, true),
+                    "dayoffs_all" to Actions(true, true, false, false),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(true, false, false, false),
+                    "analytics" to Actions(true, false, false, false),
+                    "cost_calculation" to Actions(true, false, false, false),
+                    "tickets" to Actions(true, true, true, true),
+                    "tickets_all_view" to Actions(true, false, false, false),
+                    "tickets_manage_all" to Actions(true, true, true, true),
+                    "permissions" to Actions(true, false, true, false)
                 )
             ),
             "director" to mapOf(
                 "displayName" to "Директор",
                 "description" to "Просмотр аналитики и отчётов",
                 "permissions" to mapOf(
-                    "timesheet"             to Actions(false, false, false, false),
-                    "projects"              to Actions(true, false, false, false),
-                    "employees"             to Actions(true, false, false, false),
-                    "payroll"               to Actions(true, true, true, false),  // может считать и изменять
-                    "expenses_all"          to Actions(true, false, false, false),
-                    "business_trips_all"    to Actions(true, false, false, false),
-                    "vacations_all"         to Actions(true, false, false, false),
-                    "dayoffs_all"           to Actions(true, false, false, false),
-                    "notifications"         to Actions(true, false, false, false),
-                    "analytics"             to Actions(true, false, false, false),
-                    "cost_calculation"      to Actions(true, false, false, false),
-                    "tickets"               to Actions(true, false, false, false),
-                    "permissions"           to Actions(true, false, false, false),
+                    "timesheet" to Actions(false, false, false, false),
+                    "timesheet_all" to Actions(true, true, true, true),
+                    "projects" to Actions(true, false, false, false),
+                    "tnpa" to Actions(true, false, false, false),
+                    "employees" to Actions(true, false, false, false),
+                    "payroll" to Actions(true, true, true, false),
+                    "expenses_all" to Actions(true, false, false, false),
+                    "expenses_manage_all" to Actions(true, true, true, true),
+                    "director_expenses" to Actions(true, true, true, true),
+                    "business_trips_all" to Actions(true, false, false, false),
+                    "business_trips_manage_all" to Actions(true, true, true, true),
+                    "business_trips_retroactive" to Actions(false, false, false, false),
+                    "vacations_all" to Actions(true, false, false, false),
+                    "vacations_manage_all" to Actions(true, true, true, true),
+                    "dayoffs_all" to Actions(true, false, false, false),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(true, false, false, false),
+                    "analytics" to Actions(true, false, false, false),
+                    "cost_calculation" to Actions(true, false, false, false),
+                    "tickets" to Actions(true, false, false, false),
+                    "tickets_all_view" to Actions(true, false, false, false),
+                    "tickets_manage_all" to Actions(true, true, true, true),
+                    "permissions" to Actions(true, false, false, false)
                 )
             ),
             "tech" to mapOf(
                 "displayName" to "Тех. отдел",
                 "description" to "Доступ к табелям и техническим разделам",
                 "permissions" to mapOf(
-                    "timesheet"             to Actions(true, true, true, true),
-                    "projects"              to Actions(true, false, false, false),
-                    "employees"             to Actions(false, false, false, false),
-                    "payroll"               to Actions(false, false, false, false),
-                    "expenses_all"          to Actions(false, false, false, false),
-                    "business_trips_all"    to Actions(false, false, false, false),
-                    "vacations_all"         to Actions(false, false, false, false),
-                    "dayoffs_all"           to Actions(false, false, false, false),
-                    "notifications"         to Actions(true, false, false, false),
-                    "analytics"             to Actions(false, false, false, false),
-                    "cost_calculation"      to Actions(false, false, false, false),
-                    "tickets"               to Actions(true, true, false, false),
-                    "permissions"           to Actions(false, false, false, false),
+                    "timesheet" to Actions(true, true, true, true),
+                    "timesheet_all" to Actions(false, false, false, false),
+                    "projects" to Actions(true, false, false, false),
+                    "tnpa" to Actions(true, false, false, false),
+                    "employees" to Actions(false, false, false, false),
+                    "payroll" to Actions(false, false, false, false),
+                    "expenses_all" to Actions(false, false, false, false),
+                    "expenses_manage_all" to Actions(false, false, false, false),
+                    "director_expenses" to Actions(false, false, false, false),
+                    "business_trips_all" to Actions(false, false, false, false),
+                    "business_trips_manage_all" to Actions(false, false, false, false),
+                    "business_trips_retroactive" to Actions(false, false, false, false),
+                    "vacations_all" to Actions(false, false, false, false),
+                    "vacations_manage_all" to Actions(false, false, false, false),
+                    "dayoffs_all" to Actions(false, false, false, false),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(false, false, false, false),
+                    "analytics" to Actions(false, false, false, false),
+                    "cost_calculation" to Actions(false, false, false, false),
+                    "tickets" to Actions(true, true, false, false),
+                    "tickets_all_view" to Actions(false, false, false, false),
+                    "tickets_manage_all" to Actions(false, false, false, false),
+                    "permissions" to Actions(false, false, false, false)
+                )
+            ),
+            "logist" to mapOf(
+                "displayName" to "Логист",
+                "description" to "Управление командировками",
+                "permissions" to mapOf(
+                    "projects" to Actions(true, false, false, false),
+                    "tnpa" to Actions(true, false, false, false),
+                    "business_trips_all" to Actions(true, true, true, true),
+                    "business_trips_manage_all" to Actions(true, true, true, true),
+                    "business_trips_retroactive" to Actions(false, false, false, false),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(false, false, false, false),
+                    "tickets" to Actions(true, true, false, false),
+                    "tickets_all_view" to Actions(false, false, false, false),
+                    "tickets_manage_all" to Actions(false, false, false, false)
+                )
+            ),
+            "office" to mapOf(
+                "displayName" to "Офис",
+                "description" to "Доступ к проектной документации и офисным разделам",
+                "permissions" to mapOf(
+                    "projects" to Actions(true, false, false, false),
+                    "tnpa" to Actions(true, false, false, false),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(false, false, false, false),
+                    "tickets" to Actions(true, true, false, false),
+                    "tickets_all_view" to Actions(false, false, false, false),
+                    "tickets_manage_all" to Actions(false, false, false, false)
                 )
             ),
             "employee" to mapOf(
                 "displayName" to "Сотрудник",
                 "description" to "Только свои данные",
                 "permissions" to mapOf(
-                    "timesheet"             to Actions(false, false, false, false),
-                    "projects"              to Actions(true, false, false, false),
-                    "employees"             to Actions(false, false, false, false),
-                    "payroll"               to Actions(false, false, false, false),
-                    "expenses_all"          to Actions(false, false, false, false),
-                    "business_trips_all"    to Actions(false, false, false, false),
-                    "vacations_all"         to Actions(false, false, false, false),
-                    "dayoffs_all"           to Actions(false, false, false, false),
-                    "notifications"         to Actions(true, false, false, false),
-                    "analytics"             to Actions(false, false, false, false),
-                    "cost_calculation"      to Actions(false, false, false, false),
-                    "tickets"               to Actions(true, true, false, false),  // может создавать свои билеты
-                    "permissions"           to Actions(false, false, false, false),
+                    "timesheet" to Actions(false, false, false, false),
+                    "timesheet_all" to Actions(false, false, false, false),
+                    "projects" to Actions(true, false, false, false),
+                    "tnpa" to Actions(true, false, false, false),
+                    "employees" to Actions(false, false, false, false),
+                    "payroll" to Actions(false, false, false, false),
+                    "expenses_all" to Actions(false, false, false, false),
+                    "expenses_manage_all" to Actions(false, false, false, false),
+                    "director_expenses" to Actions(false, false, false, false),
+                    "business_trips_all" to Actions(false, false, false, false),
+                    "business_trips_manage_all" to Actions(false, false, false, false),
+                    "business_trips_retroactive" to Actions(false, false, false, false),
+                    "vacations_all" to Actions(false, false, false, false),
+                    "vacations_manage_all" to Actions(false, false, false, false),
+                    "dayoffs_all" to Actions(false, false, false, false),
+                    "notifications" to Actions(true, false, false, false),
+                    "notifications_all_view" to Actions(false, false, false, false),
+                    "analytics" to Actions(false, false, false, false),
+                    "cost_calculation" to Actions(false, false, false, false),
+                    "tickets" to Actions(true, true, false, false),
+                    "tickets_all_view" to Actions(false, false, false, false),
+                    "tickets_manage_all" to Actions(false, false, false, false),
+                    "permissions" to Actions(false, false, false, false)
                 )
             )
         )
+        val allPermissionKeys = Permission.entries.map { it.key }.toSet()
 
         // Создаём или обновляем роли
         rolesConfig.forEach { (roleName, config) ->
@@ -429,6 +516,11 @@ private fun initDefaultRoles() {
             val description = config["description"] as String
             @Suppress("UNCHECKED_CAST")
             val permissions = config["permissions"] as Map<String, Actions>
+            // Каждая штатная роль получает явное значение для каждой permission.
+            // Это очищает устаревшие разрешения, которые больше не входят в её матрицу.
+            val completePermissions = allPermissionKeys.associateWith { permission ->
+                permissions[permission] ?: Actions(false, false, false, false)
+            }
 
             val roleId = RolesTable.selectAll()
                 .where { RolesTable.name eq roleName }
@@ -445,7 +537,7 @@ private fun initDefaultRoles() {
                 }
 
             // 🔄 Обновляем ВСЕ права (не только новые) — миграция
-            permissions.forEach { (perm, actions) ->
+            completePermissions.forEach { (perm, actions) ->
                 val existing = RolePermissionsTable.selectAll()
                     .where {
                         (RolePermissionsTable.roleId eq roleId) and
@@ -479,12 +571,7 @@ private fun initDefaultRoles() {
         }
 
         // Удаляем лишние permissions, которых нет в конфиге
-        val validPermissions = rolesConfig.values
-            .flatMap { config ->
-                @Suppress("UNCHECKED_CAST")
-                (config["permissions"] as Map<String, Actions>).keys
-            }
-            .toSet()
+        val validPermissions = allPermissionKeys
 
         // Находим все уникальные права в БД и удаляем те, которых нет в валидном списке
         val dbPermissions = RolePermissionsTable.selectAll()
