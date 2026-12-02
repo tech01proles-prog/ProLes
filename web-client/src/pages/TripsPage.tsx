@@ -121,10 +121,13 @@ export function TripsPage() {
   // 🆕 Состояние для модального окна просмотра командировки
   const [selectedTrip, setSelectedTrip] = useState<BusinessTripDto | null>(null);
   const canCreateRetroactive = !permLoading && can('business_trips_retroactive', 'create');
-  const canManagePerDiem =
-    !permLoading &&
-    can('business_trips_manage_all', 'edit') &&
-    can('expenses_manage_all', 'edit');
+  const canEditPerDiemRate =
+    !permLoading && can('business_trips_manage_all', 'edit');
+  const canRecalculatePerDiem =
+    canEditPerDiemRate &&
+    can('expenses_all', 'view') &&
+    can('expenses_manage_all', 'create') &&
+    can('expenses_manage_all', 'delete');
   const formOwnerId = editingTripId
     ? selectedTrip?.userId || user?.id || ''
     : excludeSelf
@@ -1325,16 +1328,18 @@ export function TripsPage() {
               </div>
 
               {/* Суточные - редактирование для админов */}
-              {canManagePerDiem && (
+              {canEditPerDiemRate && (
                 <div className="proles-modal-section">
                   <div className="proles-modal-section-title flex items-center justify-between">
                     <span>💰 Суточные</span>
-                    <button
-                      onClick={() => handleOpenPerDiemRecalc(selectedTrip)}
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-600 text-white transition-all flex items-center gap-1"
-                    >
-                      🔄 Перерасчет
-                    </button>
+                    {canRecalculatePerDiem && (
+                      <button
+                        onClick={() => handleOpenPerDiemRecalc(selectedTrip)}
+                        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-violet-500 hover:bg-violet-600 text-white transition-all flex items-center gap-1"
+                      >
+                        🔄 Перерасчет
+                      </button>
+                    )}
                   </div>
                   <div className="p-4 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 rounded-xl border border-emerald-200 dark:border-emerald-800">
                     <div className="flex items-center justify-between mb-3">
