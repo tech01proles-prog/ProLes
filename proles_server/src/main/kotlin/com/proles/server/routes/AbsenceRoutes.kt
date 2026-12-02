@@ -237,15 +237,22 @@ private fun Route.dayOffRoutes() {
         }
 
         get {
-            if (call.checkAbsenceSession() == null) return@get
+            val session = call.checkAbsenceSession() ?: return@get
             val userIdParam = call.request.queryParameters["userId"]
             if (userIdParam.isNullOrBlank()) {
-                call.respond(HttpStatusCode.BadRequest, "userId parameter required")
-                return@get
+                return@get call.respond(HttpStatusCode.BadRequest, "userId parameter required")
+            }
+            val userId = runCatching { UUID.fromString(userIdParam) }.getOrNull()
+                ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+            if (
+                userId != session.userId &&
+                !PermissionMiddleware.canView(session.userId, Permission.DAYOFFS_ALL)
+            ) {
+                return@get call.respond(HttpStatusCode.Forbidden, "Можно просматривать только свои выходные")
             }
             val dayOffs = transaction {
                 DayOffsTable.selectAll()
-                    .where { DayOffsTable.userId eq UUID.fromString(userIdParam) }
+                    .where { DayOffsTable.userId eq userId }
                     .orderBy(DayOffsTable.date to SortOrder.ASC)
                     .map { row ->
                         DayOffRequest(
@@ -258,16 +265,23 @@ private fun Route.dayOffRoutes() {
         }
 
         post {
-            if (call.checkAbsenceSession() == null) return@post
+            val session = call.checkAbsenceSession() ?: return@post
             val request = try {
                 call.receive<DayOffRequest>()
             } catch (e: Exception) {
-                call.respond(HttpStatusCode.BadRequest, "Invalid JSON: ${e.message}")
-                return@post
+                return@post call.respond(HttpStatusCode.BadRequest, "Invalid JSON: ${e.message}")
             }
 
-            val userId = UUID.fromString(request.user_id)
-            val date = KtLocalDate.parse(request.date)
+            val userId = runCatching { UUID.fromString(request.user_id) }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid user_id")
+            if (
+                userId != session.userId &&
+                !PermissionMiddleware.canCreate(session.userId, Permission.DAYOFFS_ALL)
+            ) {
+                return@post call.respond(HttpStatusCode.Forbidden, "Можно создавать выходные только для себя")
+            }
+            val date = runCatching { KtLocalDate.parse(request.date) }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid date")
 
             // 🔥 Проверяем, будний ли это день (пн-пт)
             val dayOfWeek = date.dayOfWeek
@@ -354,17 +368,24 @@ private fun Route.dayOffRoutes() {
         }
 
         delete {
-            if (call.checkAbsenceSession() == null) return@delete
+            val session = call.checkAbsenceSession() ?: return@delete
             val userIdParam = call.request.queryParameters["userId"]
             val dateParam = call.request.queryParameters["date"]
 
             if (userIdParam.isNullOrBlank() || dateParam.isNullOrBlank()) {
-                call.respond(HttpStatusCode.BadRequest, "userId and date query parameters required")
-                return@delete
+                return@delete call.respond(HttpStatusCode.BadRequest, "userId and date query parameters required")
             }
 
-            val userId = UUID.fromString(userIdParam)
-            val date = KtLocalDate.parse(dateParam)
+            val userId = runCatching { UUID.fromString(userIdParam) }.getOrNull()
+                ?: return@delete call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+            if (
+                userId != session.userId &&
+                !PermissionMiddleware.canDelete(session.userId, Permission.DAYOFFS_ALL)
+            ) {
+                return@delete call.respond(HttpStatusCode.Forbidden, "Можно удалять только собственные выходные")
+            }
+            val date = runCatching { KtLocalDate.parse(dateParam) }.getOrNull()
+                ?: return@delete call.respond(HttpStatusCode.BadRequest, "Invalid date")
 
             transaction {
                 DayOffsTable.deleteWhere {

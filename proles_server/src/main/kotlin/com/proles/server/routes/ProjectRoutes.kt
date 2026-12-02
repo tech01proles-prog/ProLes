@@ -39,7 +39,7 @@ import java.util.UUID
 internal fun Route.projectRoutes() {
     route("/api/v1/projects") {
         get {
-            call.requireSession() ?: return@get
+            if (!call.checkPermission(Permission.PROJECTS, "view")) return@get
 
             val projects = transaction {
                 ProjectsTable
