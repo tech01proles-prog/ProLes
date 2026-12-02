@@ -195,8 +195,10 @@ internal fun Route.userRoutes() {
             if (updateResult.first == "superadmin_forbidden") {
                 return@put call.respond(HttpStatusCode.Forbidden, "Only a superadmin can edit or assign the superadmin role")
             }
-            val updatedUser = updateResult.second!!.first
-            val credentialsChanged = updateResult.second.second
+            val updateDetails = updateResult.second
+                ?: return@put call.respond(HttpStatusCode.InternalServerError, "User update returned no data")
+            val updatedUser = updateDetails.first
+            val credentialsChanged = updateDetails.second
             if (credentialsChanged) {
                 SessionManager.invalidateAllForUser(userId)
             }
