@@ -225,7 +225,7 @@ fun Application.module() {
 
     }
 
-    ensureLegacyPersonalTimesheetPermission()
+    ensurePermissionCompatibilityMigration()
     ensureChatPermissionForExistingRoles()
 
     // 🆕 Инициализация Telegram Bot после подключения к БД:
@@ -629,33 +629,145 @@ private fun ensureCompanyUser() {
     }
 }
 
-private fun ensureLegacyPersonalTimesheetPermission() {
+private object ApplicationMigrationsTable : Table("application_migrations") {
+    val key = varchar("key", 150)
+    val appliedAt = long("applied_at")
+    override val primaryKey = PrimaryKey(key)
+}
+
+/**
+ * One-time compatibility migration for permission keys introduced when access
+ * checks were moved from role shortcuts to explicit RBAC permissions.
+ */
+private fun ensurePermissionCompatibilityMigration() {
     transaction {
-        val userId = UsersTable.selectAll()
+        exec("""
+            CREATE TABLE IF NOT EXISTS application_migrations (
+                key VARCHAR(150) PRIMARY KEY,
+                applied_at BIGINT NOT NULL
+            )
+        """.trimIndent())
+
+        val migrationKey = "2026-12-rbac-income-and-personal-timesheet"
+        val alreadyApplied = ApplicationMigrationsTable.selectAll()
+            .where { ApplicationMigrationsTable.key eq migrationKey }
+            .limit(1)
+            .any()
+        if (alreadyApplied) return@transaction
+
+        // Preserve the old "all incomes" visibility and finance-management actions
+        // for custom roles that do not yet have the dedicated INCOMES permission.
+        RolesTable.selectAll().forEach { roleRow ->
+            val roleId = roleRow[RolesTable.id].value
+            val hasIncomePermission = RolePermissionsTable.selectAll()
+                .where {
+                    (RolePermissionsTable.roleId eq roleId) and
+                        (RolePermissionsTable.permission eq Permission.INCOMES.key)
+                }
+                .limit(1)
+                .any()
+            if (!hasIncomePermission) {
+                val legacyView = RolePermissionsTable.selectAll()
+                    .where {
+                        (RolePermissionsTable.roleId eq roleId) and
+                            (RolePermissionsTable.permission eq Permission.EXPENSES_ALL.key)
+                    }
+                    .singleOrNull()
+                val legacyManage = RolePermissionsTable.selectAll()
+                    .where {
+                        (RolePermissionsTable.roleId eq roleId) and
+                            (RolePermissionsTable.permission eq Permission.EXPENSES_MANAGE_ALL.key)
+                    }
+                    .singleOrNull()
+
+                if (legacyView != null || legacyManage != null) {
+                    RolePermissionsTable.insert {
+                        it[id] = UUID.randomUUID()
+                        it[RolePermissionsTable.roleId] = roleId
+                        it[RolePermissionsTable.permission] = Permission.INCOMES.key
+                        it[RolePermissionsTable.canView] = legacyView?.get(RolePermissionsTable.canView) ?: false
+                        it[RolePermissionsTable.canCreate] = legacyManage?.get(RolePermissionsTable.canCreate) ?: false
+                        it[RolePermissionsTable.canEdit] = legacyManage?.get(RolePermissionsTable.canEdit) ?: false
+                        it[RolePermissionsTable.canDelete] = legacyManage?.get(RolePermissionsTable.canDelete) ?: false
+                    }
+                }
+            }
+        }
+
+        // Preserve user-level income overrides where the old expense permissions
+        // were used to control finance access.
+        UsersTable.selectAll().forEach { userRow ->
+            val userId = userRow[UsersTable.id].value
+            val existingIncomeOverride = UserPermissionOverridesTable.selectAll()
+                .where {
+                    (UserPermissionOverridesTable.userId eq userId) and
+                        (UserPermissionOverridesTable.permission eq Permission.INCOMES.key)
+                }
+                .limit(1)
+                .any()
+            if (!existingIncomeOverride) {
+                val legacyView = UserPermissionOverridesTable.selectAll()
+                    .where {
+                        (UserPermissionOverridesTable.userId eq userId) and
+                            (UserPermissionOverridesTable.permission eq Permission.EXPENSES_ALL.key)
+                    }
+                    .singleOrNull()
+                val legacyManage = UserPermissionOverridesTable.selectAll()
+                    .where {
+                        (UserPermissionOverridesTable.userId eq userId) and
+                            (UserPermissionOverridesTable.permission eq Permission.EXPENSES_MANAGE_ALL.key)
+                    }
+                    .singleOrNull()
+
+                val canView = legacyView?.get(UserPermissionOverridesTable.canView)
+                val canCreate = legacyManage?.get(UserPermissionOverridesTable.canCreate)
+                val canEdit = legacyManage?.get(UserPermissionOverridesTable.canEdit)
+                val canDelete = legacyManage?.get(UserPermissionOverridesTable.canDelete)
+                if (canView != null || canCreate != null || canEdit != null || canDelete != null) {
+                    UserPermissionOverridesTable.insert {
+                        it[id] = UUID.randomUUID()
+                        it[UserPermissionOverridesTable.userId] = userId
+                        it[UserPermissionOverridesTable.permission] = Permission.INCOMES.key
+                        it[UserPermissionOverridesTable.canView] = canView
+                        it[UserPermissionOverridesTable.canCreate] = canCreate
+                        it[UserPermissionOverridesTable.canEdit] = canEdit
+                        it[UserPermissionOverridesTable.canDelete] = canDelete
+                    }
+                }
+            }
+        }
+
+        // Before RBAC existed, the personal timesheet was exposed by a login-only
+        // exception. Migrate that exception once to a normal user permission.
+        val legacyPersonalTimesheetUserId = UsersTable.selectAll()
             .where { UsersTable.login eq "a.ermashkevich" }
             .singleOrNull()
             ?.get(UsersTable.id)
             ?.value
-            ?: return@transaction
-
-        val permissionKey = Permission.PERSONAL_TIMESHEET.key
-        val existing = UserPermissionOverridesTable.selectAll()
-            .where {
-                (UserPermissionOverridesTable.userId eq userId) and
-                    (UserPermissionOverridesTable.permission eq permissionKey)
+        if (legacyPersonalTimesheetUserId != null) {
+            val existingPersonalOverride = UserPermissionOverridesTable.selectAll()
+                .where {
+                    (UserPermissionOverridesTable.userId eq legacyPersonalTimesheetUserId) and
+                        (UserPermissionOverridesTable.permission eq Permission.PERSONAL_TIMESHEET.key)
+                }
+                .limit(1)
+                .any()
+            if (!existingPersonalOverride) {
+                UserPermissionOverridesTable.insert {
+                    it[id] = UUID.randomUUID()
+                    it[UserPermissionOverridesTable.userId] = legacyPersonalTimesheetUserId
+                    it[UserPermissionOverridesTable.permission] = Permission.PERSONAL_TIMESHEET.key
+                    it[UserPermissionOverridesTable.canView] = true
+                    it[UserPermissionOverridesTable.canCreate] = true
+                    it[UserPermissionOverridesTable.canEdit] = true
+                    it[UserPermissionOverridesTable.canDelete] = true
+                }
             }
-            .singleOrNull()
+        }
 
-        if (existing == null) {
-            UserPermissionOverridesTable.insert {
-                it[id] = UUID.randomUUID()
-                it[UserPermissionOverridesTable.userId] = userId
-                it[UserPermissionOverridesTable.permission] = permissionKey
-                it[UserPermissionOverridesTable.canView] = true
-                it[UserPermissionOverridesTable.canCreate] = true
-                it[UserPermissionOverridesTable.canEdit] = true
-                it[UserPermissionOverridesTable.canDelete] = true
-            }
+        ApplicationMigrationsTable.insert {
+            it[key] = migrationKey
+            it[appliedAt] = System.currentTimeMillis()
         }
     }
 }
