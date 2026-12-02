@@ -895,7 +895,7 @@ export function TimesheetPage() {
     );
   }
 
-  if (can('personal_timesheet', 'view')) {
+  if (can('personal_timesheet', 'view') && !can('timesheet', 'view')) {
     return <PersonalTimesheetPage />;
   }
 

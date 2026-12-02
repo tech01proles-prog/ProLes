@@ -5,7 +5,6 @@ import com.proles.server.config.SessionManager
 import com.proles.server.config.PermissionMiddleware
 import com.proles.server.data.*
 import com.proles.server.model.*
-import com.proles.server.model.Permission
 import com.proles.server.services.ChatCrypto
 import com.proles.server.services.ChatRealtimeHub
 import io.ktor.http.HttpStatusCode

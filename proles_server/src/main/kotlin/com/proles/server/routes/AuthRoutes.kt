@@ -29,7 +29,9 @@ fun Route.authRoutes() {
                 val userId = user[UsersTable.id].value
                 val deviceInfo = call.request.headers["User-Agent"] ?: "Unknown"
                 val token = SessionManager.create(userId, user[UsersTable.role], req.rememberMe, deviceInfo)
-                val expiresAt = SessionManager.validate(token)!!.expiresAt
+                val validatedSession = SessionManager.validate(token)
+                    ?: return@post call.respond(HttpStatusCode.Unauthorized, "Account is inactive or session could not be created")
+                val expiresAt = validatedSession.expiresAt
 
                 call.respond(HttpStatusCode.OK, AuthResponse(
                     token = token,
