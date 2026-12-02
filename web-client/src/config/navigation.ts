@@ -74,6 +74,8 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     label: 'PRO-Chat',
     description: 'Личные сообщения и файлы',
     icon: '◆',
+    permission: 'chat',
+    action: 'view',
     section: 'workspace',
   },
   {

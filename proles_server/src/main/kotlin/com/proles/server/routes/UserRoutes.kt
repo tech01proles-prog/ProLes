@@ -3,6 +3,7 @@ package com.proles.server.routes
 import at.favre.lib.crypto.bcrypt.BCrypt
 import com.proles.server.config.PermissionMiddleware.checkPermission
 import com.proles.server.config.SessionManager
+import com.proles.server.services.ChatRealtimeHub
 import com.proles.server.data.*
 import com.proles.server.model.Permission
 import com.proles.server.model.UserDto
@@ -237,6 +238,7 @@ internal fun Route.userRoutes() {
             }
 
             com.proles.server.config.PermissionMiddleware.invalidateUserCache(userUuid)
+            ChatRealtimeHub.disconnect(userUuid)
             call.respond(HttpStatusCode.OK, mapOf("isActive" to false, "status" to result))
         }
 

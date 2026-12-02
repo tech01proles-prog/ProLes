@@ -3,6 +3,7 @@ package com.proles.server.services
 import com.proles.server.model.ChatRealtimeEvent
 import io.ktor.server.websocket.DefaultWebSocketServerSession
 import io.ktor.websocket.Frame
+import io.ktor.websocket.CloseReason
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
@@ -91,6 +92,24 @@ object ChatRealtimeHub {
     ) {
         userIds.distinct().forEach { userId ->
             send(userId, event)
+        }
+    }
+
+    suspend fun disconnect(userId: UUID) {
+        val activeSessions = mutex.withLock {
+            onlineUsers.remove(userId)
+            sessions.remove(userId)?.toList().orEmpty()
+        }
+
+        activeSessions.forEach { session ->
+            runCatching {
+                session.close(
+                    CloseReason(
+                        CloseReason.Codes.VIOLATED_POLICY,
+                        "Account deactivated"
+                    )
+                )
+            }
         }
     }
 

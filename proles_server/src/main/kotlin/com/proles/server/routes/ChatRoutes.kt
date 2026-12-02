@@ -2,8 +2,10 @@ package com.proles.server.routes
 
 import com.proles.server.config.NotificationService
 import com.proles.server.config.SessionManager
+import com.proles.server.config.PermissionMiddleware
 import com.proles.server.data.*
 import com.proles.server.model.*
+import com.proles.server.model.Permission
 import com.proles.server.services.ChatCrypto
 import com.proles.server.services.ChatRealtimeHub
 import io.ktor.http.HttpStatusCode
@@ -43,7 +45,10 @@ fun Route.chatRoutes() {
             val token = call.request.queryParameters["token"]
             val session = SessionManager.validate(token)
 
-            if (session == null) {
+            if (
+                session == null ||
+                !PermissionMiddleware.canView(session.userId, Permission.CHAT)
+            ) {
                 close(
                     CloseReason(
                         CloseReason.Codes.VIOLATED_POLICY,
@@ -107,7 +112,7 @@ fun Route.chatRoutes() {
             val session = call.requireChatSession() ?: return@get
             val users = transaction {
                 UsersTable.selectAll()
-                    .where { UsersTable.id neq session.userId }
+                    .where { (UsersTable.id neq session.userId) and (UsersTable.isActive eq true) }
                     .orderBy(UsersTable.lastName to SortOrder.ASC, UsersTable.firstName to SortOrder.ASC)
                     .map { row ->
                         ChatUserDto(
@@ -128,13 +133,13 @@ fun Route.chatRoutes() {
         }
 
         post("/conversations/direct") {
-            val session = call.requireChatSession() ?: return@post
+            val session = call.requireChatSession("create") ?: return@post
             val body = runCatching { call.receive<CreateDirectConversationRequest>() }.getOrElse { return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный JSON")) }
             val otherId = runCatching { UUID.fromString(body.userId) }.getOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный userId"))
             if (otherId == session.userId) return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Нельзя создать диалог с собой"))
 
             val conversation = transaction {
-                if (UsersTable.selectAll().where { UsersTable.id eq otherId }.limit(1).none()) return@transaction null
+                if (UsersTable.selectAll().where { (UsersTable.id eq otherId) and (UsersTable.isActive eq true) }.limit(1).none()) return@transaction null
                 val directKey = listOf(session.userId.toString(), otherId.toString()).sorted().joinToString(":")
                 val existing = ChatConversationsTable.selectAll().where { ChatConversationsTable.directKey eq directKey }.limit(1).singleOrNull()?.get(ChatConversationsTable.id)?.value
                 val id = existing ?: UUID.randomUUID().also { conversationId ->
@@ -183,7 +188,7 @@ fun Route.chatRoutes() {
         }
 
         post("/conversations/{conversationId}/messages") {
-            val session = call.requireChatSession() ?: return@post
+            val session = call.requireChatSession("create") ?: return@post
             val conversationId = call.parameters["conversationId"].uuidOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный conversationId"))
             val body = runCatching { call.receive<SendChatMessageRequest>() }.getOrElse { return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный JSON")) }
             val text = body.text.trim()
@@ -226,7 +231,7 @@ fun Route.chatRoutes() {
         }
 
         put("/conversations/{conversationId}/messages/{messageId}") {
-            val session = call.requireChatSession() ?: return@put
+            val session = call.requireChatSession("edit") ?: return@put
             val conversationId = call.parameters["conversationId"].uuidOrNull()
                 ?: return@put call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный conversationId"))
             val messageId = call.parameters["messageId"].uuidOrNull()
@@ -266,7 +271,7 @@ fun Route.chatRoutes() {
         }
 
         delete("/conversations/{conversationId}/messages/{messageId}") {
-            val session = call.requireChatSession() ?: return@delete
+            val session = call.requireChatSession("delete") ?: return@delete
             val conversationId = call.parameters["conversationId"].uuidOrNull()
                 ?: return@delete call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный conversationId"))
             val messageId = call.parameters["messageId"].uuidOrNull()
@@ -372,7 +377,7 @@ fun Route.chatRoutes() {
         }
 
         post("/conversations/{conversationId}/attachments") {
-            val session = call.requireChatSession() ?: return@post
+            val session = call.requireChatSession("create") ?: return@post
             val conversationId = call.parameters["conversationId"].uuidOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, mapOf("error" to "Некорректный conversationId"))
             if (!transaction { isConversationMember(conversationId, session.userId) }) return@post call.respond(HttpStatusCode.Forbidden, mapOf("error" to "Нет доступа к диалогу"))
 
@@ -684,9 +689,16 @@ private fun conversationMemberIds(conversationId: UUID): List<UUID> =
             it[ChatConversationMembersTable.userId].value
         }
 
-private suspend fun ApplicationCall.requireChatSession(): ChatSession? {
+private suspend fun ApplicationCall.requireChatSession(action: String = "view"): ChatSession? {
     val session = SessionManager.validate(request.headers["X-Session-Token"])
-    if (session == null) { respond(HttpStatusCode.Unauthorized, mapOf("error" to "Session expired")); return null }
+    if (session == null) {
+        respond(HttpStatusCode.Unauthorized, mapOf("error" to "Session expired"))
+        return null
+    }
+    if (!PermissionMiddleware.hasPermission(session.userId, Permission.CHAT, action)) {
+        respond(HttpStatusCode.Forbidden, mapOf("error" to "Недостаточно прав для PRO-Chat"))
+        return null
+    }
     return ChatSession(session.userId)
 }
 
