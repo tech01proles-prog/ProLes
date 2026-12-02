@@ -68,12 +68,25 @@ internal fun Route.notificationRoutes() {
         }
 
         post {
-            if (!call.checkPermission(Permission.NOTIFICATIONS, "create")) return@post
             val session = call.checkSession() ?: return@post
             val req = try {
                 call.receive<CreateNotificationRequest>()
             } catch (e: Exception) {
                 return@post call.respond(HttpStatusCode.BadRequest)
+            }
+
+            // Authenticated employees may emit notifications for their own self-service
+            // events. Other/manual broadcasts require the explicit notifications.create grant.
+            val selfServiceEventTypes = setOf(
+                "VACATION", "VACATION_CREATED", "VACATION_UPDATED",
+                "TRIP", "TRIP_CREATED", "TRIP_UPDATED", "TRIP_COMPLETED",
+                "DAYOFF_WEEKDAY"
+            )
+            if (
+                req.type.trim().uppercase() !in selfServiceEventTypes &&
+                !PermissionMiddleware.canCreate(session.userId, Permission.NOTIFICATIONS)
+            ) {
+                return@post call.respond(HttpStatusCode.Forbidden, "Недостаточно прав для общей рассылки уведомлений")
             }
 
             val preferenceKey = when (req.type.uppercase()) {
