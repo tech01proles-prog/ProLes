@@ -57,9 +57,6 @@ private fun normalizeReceiptCategory(value: String?): String =
         else -> "WITH_RECEIPT"
     }
 
-private val directorExpenseRoles =
-    setOf("superadmin", "admin", "director")
-
 private fun normalizeExpenseScope(
     requestedScope: String?,
     canManageDirectorExpenses: Boolean
@@ -850,9 +847,16 @@ internal fun Route.expenseRoutes() {
                         ?: "Сотрудник"
                 }
 
-                val financeRecipients = transaction {
-                    val roles = if (expenseScope == "DIRECTOR") listOf("director") else directorExpenseRoles.toList()
-                    UsersTable.selectAll().where { UsersTable.role inList roles }.map { it[UsersTable.id].value }.filter { it != userId }
+                val financeCandidateIds = transaction {
+                    UsersTable.selectAll()
+                        .where { UsersTable.isActive eq true }
+                        .map { it[UsersTable.id].value }
+                }
+                val financeRecipients = financeCandidateIds.filter { recipientId ->
+                    recipientId != userId && PermissionMiddleware.canView(
+                        recipientId,
+                        if (expenseScope == "DIRECTOR") Permission.DIRECTOR_EXPENSES else Permission.EXPENSES_ALL
+                    )
                 }
 
                 NotificationService.notifyUsers(

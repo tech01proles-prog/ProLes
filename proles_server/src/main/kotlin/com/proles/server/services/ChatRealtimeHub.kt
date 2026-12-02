@@ -111,6 +111,16 @@ object ChatRealtimeHub {
                 )
             }
         }
+
+        if (activeSessions.isNotEmpty()) {
+            broadcast(
+                ChatRealtimeEvent(
+                    type = "PRESENCE_CHANGED",
+                    userId = userId.toString(),
+                    online = false
+                )
+            )
+        }
     }
 
     suspend fun broadcast(event: ChatRealtimeEvent) {

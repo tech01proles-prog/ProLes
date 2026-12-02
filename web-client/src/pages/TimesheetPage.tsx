@@ -30,9 +30,7 @@ import {
 } from '../components/ui';
 
 import { PersonalTimesheetPage } from '../components/timesheet/PersonalTimesheetPage';
-
-
-const PERSONAL_TIMESHEET_LOGIN = 'a.ermashkevich';
+import { usePermissions } from '../hooks/usePermissions';
 
 const PROJECT_COLORS = [
   '#3b82f6',
@@ -872,9 +870,19 @@ function StandardTimesheetPage({
 }
 
 export function TimesheetPage() {
-  const [user] = useState<UserDto | null>(() =>
-    getStoredUser(),
-  );
+  const [user] = useState<UserDto | null>(() => getStoredUser());
+  const { can, loading: permissionsLoading } = usePermissions();
+
+  if (permissionsLoading) {
+    return (
+      <PageSection>
+        <EmptyState
+          title="Загружаем права доступа"
+          description="Проверяем разрешения для табеля."
+        />
+      </PageSection>
+    );
+  }
 
   if (!user) {
     return (
@@ -887,11 +895,18 @@ export function TimesheetPage() {
     );
   }
 
-  if (user.login === PERSONAL_TIMESHEET_LOGIN) {
+  if (can('personal_timesheet', 'view')) {
     return <PersonalTimesheetPage />;
   }
 
-  return <StandardTimesheetPage user={user} />;
+  return can('timesheet', 'view')
+    ? <StandardTimesheetPage user={user} />
+    : <PageSection>
+        <EmptyState
+          title="Нет доступа к табелю"
+          description="Для просмотра табеля требуется соответствующее разрешение."
+        />
+      </PageSection>;
 }
 
 export default TimesheetPage;

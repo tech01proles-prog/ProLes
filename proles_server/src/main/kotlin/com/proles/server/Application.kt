@@ -226,6 +226,7 @@ fun Application.module() {
     }
 
     ensureLegacyPersonalTimesheetPermission()
+    ensureChatPermissionForExistingRoles()
 
     // 🆕 Инициализация Telegram Bot после подключения к БД:
     // polling и привязка по коду используют таблицы notification_preferences/telegram_links.
@@ -654,6 +655,33 @@ private fun ensureLegacyPersonalTimesheetPermission() {
                 it[UserPermissionOverridesTable.canCreate] = true
                 it[UserPermissionOverridesTable.canEdit] = true
                 it[UserPermissionOverridesTable.canDelete] = true
+            }
+        }
+    }
+}
+
+private fun ensureChatPermissionForExistingRoles() {
+    transaction {
+        val chatPermission = Permission.CHAT.key
+        RolesTable.selectAll().forEach { roleRow ->
+            val roleId = roleRow[RolesTable.id].value
+            val exists = RolePermissionsTable.selectAll()
+                .where {
+                    (RolePermissionsTable.roleId eq roleId) and
+                        (RolePermissionsTable.permission eq chatPermission)
+                }
+                .limit(1)
+                .any()
+            if (!exists) {
+                RolePermissionsTable.insert {
+                    it[id] = UUID.randomUUID()
+                    it[RolePermissionsTable.roleId] = roleId
+                    it[RolePermissionsTable.permission] = chatPermission
+                    it[RolePermissionsTable.canView] = true
+                    it[RolePermissionsTable.canCreate] = true
+                    it[RolePermissionsTable.canEdit] = true
+                    it[RolePermissionsTable.canDelete] = true
+                }
             }
         }
     }
