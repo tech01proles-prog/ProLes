@@ -113,9 +113,16 @@ object NotificationService {
         deliverTelegram: Boolean = true
     ) {
         val uniqueTargets = targetUserIds.distinct().filter { it != senderUserId }
-        println("🔔 [Notification] type=$type targets=${targetUserIds.size} unique=${uniqueTargets.size} preference=$preferenceKey telegram=$deliverTelegram")
-        val enabledTargets = if (preferenceKey.isBlank()) uniqueTargets else {
-            uniqueTargets.filter { preferenceEnabled(it, preferenceKey) }
+        val activeUserIds = transaction {
+            UsersTable.selectAll()
+                .where { UsersTable.isActive eq true }
+                .map { it[UsersTable.id].value }
+                .toSet()
+        }
+        val activeTargets = uniqueTargets.filter { it in activeUserIds }
+        println("🔔 [Notification] type=$type targets=${targetUserIds.size} activeUnique=${activeTargets.size} preference=$preferenceKey telegram=$deliverTelegram")
+        val enabledTargets = if (preferenceKey.isBlank()) activeTargets else {
+            activeTargets.filter { preferenceEnabled(it, preferenceKey) }
         }
 
         if (enabledTargets.isEmpty()) {

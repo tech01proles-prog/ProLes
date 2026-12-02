@@ -657,8 +657,13 @@ internal fun Route.ticketRoutes() {
                 fileName = originalFileName
             )
             if (receiptFiles.isNotEmpty() && request.amount > 0.0) {
-                val financeRecipients = transaction {
-                    UsersTable.selectAll().where { (UsersTable.role eq "superadmin") or (UsersTable.role eq "director") or (UsersTable.role eq "admin") }.map { it[UsersTable.id].value }.distinct()
+                val financeCandidateIds = transaction {
+                    UsersTable.selectAll()
+                        .where { UsersTable.isActive eq true }
+                        .map { it[UsersTable.id].value }
+                }
+                val financeRecipients = financeCandidateIds.filter { recipientId ->
+                    PermissionMiddleware.canView(recipientId, Permission.TICKETS_MANAGE_ALL)
                 }
                 println("🎫 [Ticket upload] calling NotificationService.notifyUsers for TICKET_RECEIPT: recipients=${financeRecipients.size}")
                 NotificationService.notifyUsers(

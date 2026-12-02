@@ -1,6 +1,8 @@
 package com.proles.server.routes
 
 import com.proles.server.config.SessionManager
+import com.proles.server.config.PermissionMiddleware
+import com.proles.server.model.Permission
 import com.proles.server.data.*
 import com.proles.server.model.*
 import io.ktor.http.ContentType
@@ -23,7 +25,7 @@ private val personalTimesheetJson = Json {
     encodeDefaults = true
 }
 
-private suspend fun ApplicationCall.checkPersonalTimesheetSession():
+private suspend fun ApplicationCall.checkPersonalTimesheetSession(action: String):
     SessionManager.Session? {
     val token = request.headers["X-Session-Token"]
     val session = SessionManager.validate(token)
@@ -32,34 +34,20 @@ private suspend fun ApplicationCall.checkPersonalTimesheetSession():
         respond(HttpStatusCode.Unauthorized, "Session expired")
         return null
     }
+    if (!PermissionMiddleware.hasPermission(session.userId, Permission.PERSONAL_TIMESHEET, action)) {
+        respond(HttpStatusCode.Forbidden, "Access denied")
+        return null
+    }
 
     return session
 }
 
 internal fun Route.personalTimesheetRoutes() {
     route("/api/v1/personal-timesheet") {
-        fun targetUserId(
-            session: SessionManager.Session
-        ): UUID? {
-            return transaction {
-                UsersTable
-                    .selectAll()
-                    .where {
-                        (UsersTable.id eq session.userId) and
-                            (UsersTable.login eq "a.ermashkevich")
-                    }
-                    .limit(1)
-                    .firstOrNull()
-                    ?.get(UsersTable.id)
-                    ?.value
-            }
-        }
-
 
         get {
-            val session = call.checkPersonalTimesheetSession() ?: return@get
-            val targetUserId = targetUserId(session)
-                ?: return@get call.respond(HttpStatusCode.Forbidden, "Personal timesheet is unavailable for this user")
+            val session = call.checkPersonalTimesheetSession("view") ?: return@get
+            val targetUserId = session.userId
 
             val year = call.request.queryParameters["year"]?.toIntOrNull()
             val month = call.request.queryParameters["month"]?.toIntOrNull()
@@ -115,9 +103,8 @@ internal fun Route.personalTimesheetRoutes() {
         }
 
         put {
-            val session = call.checkPersonalTimesheetSession() ?: return@put
-            val targetUserId = targetUserId(session)
-                ?: return@put call.respond(HttpStatusCode.Forbidden, "Personal timesheet is unavailable for this user")
+            val session = call.checkPersonalTimesheetSession("edit") ?: return@put
+            val targetUserId = session.userId
 
             val request = try {
                 call.receive<PersonalTimesheetSaveRequest>()
@@ -180,9 +167,8 @@ internal fun Route.personalTimesheetRoutes() {
         }
 
         get("/categories") {
-            val session = call.checkPersonalTimesheetSession() ?: return@get
-            val targetUserId = targetUserId(session)
-                ?: return@get call.respond(HttpStatusCode.Forbidden, "Personal timesheet is unavailable for this user")
+            val session = call.checkPersonalTimesheetSession("view") ?: return@get
+            val targetUserId = session.userId
             val categories = transaction {
                 PersonalTimesheetCategoriesTable
                     .selectAll()
@@ -194,9 +180,8 @@ internal fun Route.personalTimesheetRoutes() {
         }
 
         post("/categories") {
-            val session = call.checkPersonalTimesheetSession() ?: return@post
-            val targetUserId = targetUserId(session)
-                ?: return@post call.respond(HttpStatusCode.Forbidden, "Personal timesheet is unavailable for this user")
+            val session = call.checkPersonalTimesheetSession("create") ?: return@post
+            val targetUserId = session.userId
             val body = try { call.receive<Map<String, String>>() } catch (_: Exception) {
                 return@post call.respond(HttpStatusCode.BadRequest, "Invalid JSON")
             }
@@ -221,9 +206,8 @@ internal fun Route.personalTimesheetRoutes() {
         }
 
         delete("/categories/{id}") {
-            val session = call.checkPersonalTimesheetSession() ?: return@delete
-            val targetUserId = targetUserId(session)
-                ?: return@delete call.respond(HttpStatusCode.Forbidden, "Personal timesheet is unavailable for this user")
+            val session = call.checkPersonalTimesheetSession("delete") ?: return@delete
+            val targetUserId = session.userId
             val id = runCatching { UUID.fromString(call.parameters["id"]) }.getOrNull()
                 ?: return@delete call.respond(HttpStatusCode.BadRequest, "Invalid category id")
             transaction {

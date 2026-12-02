@@ -106,8 +106,6 @@ private fun mapRowToIncomeDto(row: ResultRow): IncomeDto =
         createdAt = row[IncomesTable.createdAt]
     )
 
-private val incomeNotificationRoles = setOf("superadmin", "admin", "director")
-
 private enum class IncomeDeleteResult {
     NOT_FOUND,
     FORBIDDEN,
@@ -122,7 +120,7 @@ internal fun Route.incomeRoutes() {
             if (
                 !PermissionMiddleware.canView(
                     session.userId,
-                    Permission.EXPENSES_ALL
+                    Permission.INCOMES
                 )
             ) {
                 return@get call.respond(
@@ -205,7 +203,7 @@ internal fun Route.incomeRoutes() {
 
             if (
                 userId != session.userId &&
-                !PermissionMiddleware.canView(session.userId, Permission.EXPENSES_ALL)
+                !PermissionMiddleware.canView(session.userId, Permission.INCOMES)
             ) {
                 return@get call.respond(
                     HttpStatusCode.Forbidden,
@@ -293,7 +291,7 @@ internal fun Route.incomeRoutes() {
 
             if (
                 userId != session.userId &&
-                !PermissionMiddleware.canCreate(session.userId, Permission.EXPENSES_MANAGE_ALL)
+                !PermissionMiddleware.canCreate(session.userId, Permission.INCOMES)
             ) {
                 return@post call.respond(
                     HttpStatusCode.Forbidden,
@@ -415,11 +413,14 @@ internal fun Route.incomeRoutes() {
 
             // Новые доходы отправляются адресатам из финансовых ролей,
             // а конкретную доставку каждому пользователю определяют его настройки.
-            val incomeRecipients = transaction {
+            val incomeCandidateIds = transaction {
                 UsersTable.selectAll()
-                    .where { UsersTable.role inList incomeNotificationRoles }
+                    .where { UsersTable.isActive eq true }
                     .map { it[UsersTable.id].value }
-                    .filter { it != userId }
+            }
+            val incomeRecipients = incomeCandidateIds.filter { recipientId ->
+                recipientId != userId &&
+                    PermissionMiddleware.canView(recipientId, Permission.INCOMES)
             }
 
             if (incomeRecipients.isNotEmpty()) {
@@ -533,7 +534,7 @@ internal fun Route.incomeRoutes() {
 
                     if (
                         ownerId != session.userId &&
-                        !PermissionMiddleware.canEdit(session.userId, Permission.EXPENSES_MANAGE_ALL)
+                        !PermissionMiddleware.canEdit(session.userId, Permission.INCOMES)
                     ) {
                         throw SecurityException("Access denied")
                     }
@@ -634,7 +635,7 @@ internal fun Route.incomeRoutes() {
 
                 if (
                     ownerId != session.userId &&
-                    !PermissionMiddleware.canDelete(session.userId, Permission.EXPENSES_MANAGE_ALL)
+                    !PermissionMiddleware.canDelete(session.userId, Permission.INCOMES)
                 ) {
                     return@transaction IncomeDeleteResult.FORBIDDEN
                 }
