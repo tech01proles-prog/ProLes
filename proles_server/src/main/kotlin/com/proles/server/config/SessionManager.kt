@@ -5,6 +5,7 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.less
 import org.jetbrains.exposed.sql.transactions.transaction
 import com.proles.server.data.SessionsTable
+import com.proles.server.data.UsersTable
 import java.util.UUID
 
 /**
@@ -76,7 +77,18 @@ object SessionManager {
                     return@transaction null
                 }
 
-                // Обновляем lastUsed (раз в час, чтобы не спамить БД)
+                val userId = row[SessionsTable.userId].value
+                val user = UsersTable.selectAll()
+                    .where { UsersTable.id eq userId }
+                    .singleOrNull()
+
+                // Deactivated or missing employees cannot keep using old sessions.
+                if (user == null || !user[UsersTable.isActive]) {
+                    SessionsTable.deleteWhere { SessionsTable.userId eq userId }
+                    return@transaction null
+                }
+
+                // Обновляем lastUsed (раз в час, чтобы не спамить БД).
                 val lastUsed = row[SessionsTable.lastUsed]
                 if (now - lastUsed > 60 * 60 * 1000) {
                     SessionsTable.update({ SessionsTable.token eq token }) {
@@ -85,8 +97,9 @@ object SessionManager {
                 }
 
                 Session(
-                    userId = row[SessionsTable.userId].value,
-                    role = row[SessionsTable.role],
+                    userId = userId,
+                    // Always use the current database role, not the role snapshot in sessions.
+                    role = user[UsersTable.role],
                     expiresAt = expiresAt,
                     rememberMe = row[SessionsTable.rememberMe]
                 )

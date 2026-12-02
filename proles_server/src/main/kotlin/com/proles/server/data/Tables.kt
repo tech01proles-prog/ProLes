@@ -23,6 +23,7 @@ object UsersTable : UUIDTable("users") {
     val birthDate = date("birth_date").nullable()
     val positionId = reference("position_id", PositionsTable).nullable()
     val isRemote = bool("is_remote").default(false)
+    val isActive = bool("is_active").default(true)
 }
 
 object PositionsTable : UUIDTable("positions") {

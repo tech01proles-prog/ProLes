@@ -47,7 +47,9 @@ enum class Permission(val key: String, val displayName: String) {
     PERMISSIONS("permissions", "Права доступа"),
     TIMESHEET("timesheet", "Табель рабочего времени"),
     TIMESHEET_ALL("timesheet_all", "Просмотр и управление табелями сотрудников"),
-    CHAT("chat", "PRO-Chat")
+    CHAT("chat", "PRO-Chat"),
+    INCOMES("incomes", "Доходы"),
+    PERSONAL_TIMESHEET("personal_timesheet", "Личный табель")
 }
 
 enum class ReceiptCategory(val code: String) {

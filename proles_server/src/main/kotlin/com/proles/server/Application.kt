@@ -63,6 +63,8 @@ fun Application.module() {
     )
 
     transaction {
+        exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE")
+
 //        SchemaUtils.createMissingTablesAndColumns(
 //            UsersTable, PositionsTable, ProjectsTable, PersonalTimesheetTasksTable,
 //            PersonalTimesheetCategoriesTable, TimeEntriesTable, ExpensesTable,
@@ -223,6 +225,8 @@ fun Application.module() {
 
     }
 
+    ensureLegacyPersonalTimesheetPermission()
+
     // 🆕 Инициализация Telegram Bot после подключения к БД:
     // polling и привязка по коду используют таблицы notification_preferences/telegram_links.
     TelegramService.init(
@@ -336,12 +340,14 @@ private fun initDefaultRoles() {
                 "description" to "Полный доступ ко всему",
                 "permissions" to mapOf(
                     "timesheet" to Actions(true, true, true, true),
+                    "personal_timesheet" to Actions(true, true, true, true),
                     "timesheet_all" to Actions(true, true, true, true),
                     "projects" to Actions(true, true, true, true),
                     "tnpa" to Actions(true, true, true, true),
                     "employees" to Actions(true, true, true, true),
                     "payroll" to Actions(true, true, true, true),
                     "expenses_all" to Actions(true, true, true, true),
+                    "incomes" to Actions(true, true, true, true),
                     "expenses_manage_all" to Actions(true, true, true, true),
                     "director_expenses" to Actions(true, true, true, true),
                     "business_trips_all" to Actions(true, true, true, true),
@@ -371,6 +377,7 @@ private fun initDefaultRoles() {
                     "employees" to Actions(true, true, false, false),
                     "payroll" to Actions(true, true, true, false),
                     "expenses_all" to Actions(true, true, false, false),
+                    "incomes" to Actions(true, true, true, true),
                     "expenses_manage_all" to Actions(true, true, true, true),
                     "director_expenses" to Actions(true, true, true, true),
                     "business_trips_all" to Actions(true, true, false, false),
@@ -400,6 +407,7 @@ private fun initDefaultRoles() {
                     "employees" to Actions(true, false, false, false),
                     "payroll" to Actions(true, true, true, false),
                     "expenses_all" to Actions(true, false, false, false),
+                    "incomes" to Actions(true, true, true, true),
                     "expenses_manage_all" to Actions(true, true, true, true),
                     "director_expenses" to Actions(true, true, true, true),
                     "business_trips_all" to Actions(true, false, false, false),
@@ -609,6 +617,37 @@ private fun ensureCompanyUser() {
             println("✅ Создан системный пользователь расходов: Proles Company")
         } else if (exists[UsersTable.name] != "Proles Company") {
             UsersTable.update({ UsersTable.login eq "proles_company" }) { it[name] = "Proles Company"; it[lastName] = "Proles"; it[firstName] = "Company" }
+        }
+    }
+}
+
+private fun ensureLegacyPersonalTimesheetPermission() {
+    transaction {
+        val userId = UsersTable.selectAll()
+            .where { UsersTable.login eq "a.ermashkevich" }
+            .singleOrNull()
+            ?.get(UsersTable.id)
+            ?.value
+            ?: return@transaction
+
+        val permissionKey = Permission.PERSONAL_TIMESHEET.key
+        val existing = UserPermissionOverridesTable.selectAll()
+            .where {
+                (UserPermissionOverridesTable.userId eq userId) and
+                    (UserPermissionOverridesTable.permission eq permissionKey)
+            }
+            .singleOrNull()
+
+        if (existing == null) {
+            UserPermissionOverridesTable.insert {
+                it[id] = UUID.randomUUID()
+                it[UserPermissionOverridesTable.userId] = userId
+                it[UserPermissionOverridesTable.permission] = permissionKey
+                it[UserPermissionOverridesTable.canView] = true
+                it[UserPermissionOverridesTable.canCreate] = true
+                it[UserPermissionOverridesTable.canEdit] = true
+                it[UserPermissionOverridesTable.canDelete] = true
+            }
         }
     }
 }

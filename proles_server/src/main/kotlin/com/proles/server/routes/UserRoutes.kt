@@ -66,6 +66,7 @@ internal fun Route.userRoutes() {
                             telegramUsername = row[UsersTable.telegramUsername],
                             birthDate = row[UsersTable.birthDate]?.toString(),
                             positionId = row[UsersTable.positionId]?.value?.toString(),
+                            isActive = row[UsersTable.isActive],
                             onVacation = row[UsersTable.id].value in vacationUserIds
                         )
                     }
@@ -79,6 +80,12 @@ internal fun Route.userRoutes() {
                 call.receive<UserDto>()
             } catch (e: Exception) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid JSON"); return@post
+            }
+            val creatorSession = call.checkUserSession() ?: return@post
+            if (user.role.trim().equals("superadmin", ignoreCase = true) &&
+                !creatorSession.role.trim().equals("superadmin", ignoreCase = true)
+            ) {
+                return@post call.respond(HttpStatusCode.Forbidden, "Only a superadmin can create another superadmin")
             }
             val created = transaction {
                 val hash = BCrypt.withDefaults().hashToString(12, (user.newPassword ?: "password").toCharArray())
@@ -97,6 +104,7 @@ internal fun Route.userRoutes() {
                         runCatching { UUID.fromString(it) }.getOrNull()
                     }
                     it[UsersTable.isRemote] = user.isRemote
+                    it[UsersTable.isActive] = true
                     it[defaultRateType] = user.defaultRateType
                     it[defaultRate] = user.defaultRate
                     it[defaultCurrency] = user.defaultCurrency
@@ -108,7 +116,7 @@ internal fun Route.userRoutes() {
                 }
                 user
             }
-            call.respond(HttpStatusCode.Created, created)
+            call.respond(HttpStatusCode.Created, created.copy(isActive = true))
         }
 
         put("/profile") {
@@ -139,9 +147,18 @@ internal fun Route.userRoutes() {
             } catch (e: Exception) {
                 call.respond(HttpStatusCode.BadRequest, "Invalid JSON"); return@put
             }
-            val userId = UUID.fromString(user.id)
+            val userId = runCatching { UUID.fromString(user.id) }.getOrNull()
+                ?: return@put call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+            val editorSession = call.checkUserSession() ?: return@put
             val updateResult = transaction {
-                val existing = UsersTable.selectAll().where { UsersTable.id eq userId }.single()
+                val existing = UsersTable.selectAll().where { UsersTable.id eq userId }.singleOrNull()
+                    ?: return@transaction "not_found" to null
+                if (
+                    (existing[UsersTable.role].equals("superadmin", ignoreCase = true) || user.role.trim().equals("superadmin", ignoreCase = true)) &&
+                    !editorSession.role.trim().equals("superadmin", ignoreCase = true)
+                ) {
+                    return@transaction "superadmin_forbidden" to null
+                }
                 val roleChanged = existing[UsersTable.role] != user.role
                 val passwordChanged = !user.newPassword.isNullOrBlank()
                 val hash = if (!passwordChanged) existing[UsersTable.passwordHash]
@@ -169,14 +186,89 @@ internal fun Route.userRoutes() {
                         runCatching { KtLocalDate.parse(it) }.getOrNull()
                     }
                 }
-                user to (roleChanged || passwordChanged)
+                "updated" to (user.copy(isActive = existing[UsersTable.isActive]) to (roleChanged || passwordChanged))
             }
-            if (updateResult.second) {
-                // Invalidate all devices after a role/password change.
+            if (updateResult.first == "not_found") {
+                return@put call.respond(HttpStatusCode.NotFound, "User not found")
+            }
+            if (updateResult.first == "superadmin_forbidden") {
+                return@put call.respond(HttpStatusCode.Forbidden, "Only a superadmin can edit or assign the superadmin role")
+            }
+            val updatedUser = updateResult.second!!.first
+            val credentialsChanged = updateResult.second.second
+            if (credentialsChanged) {
                 SessionManager.invalidateAllForUser(userId)
             }
             com.proles.server.config.PermissionMiddleware.invalidateUserCache(userId)
-            call.respond(HttpStatusCode.OK, updateResult.first)
+            call.respond(HttpStatusCode.OK, updatedUser)
+        }
+
+        // Увольнение: сохраняем все исторические записи и отключаем доступ сотрудника.
+        post("/{userId}/dismiss") {
+            if (!call.checkPermission(Permission.EMPLOYEES, "edit")) return@post
+            val session = call.checkUserSession() ?: return@post
+            val userUuid = runCatching { UUID.fromString(call.parameters["userId"]) }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+
+            if (session.userId == userUuid) {
+                return@post call.respond(HttpStatusCode.Forbidden, "Нельзя уволить самого себя")
+            }
+
+            val result = transaction {
+                val target = UsersTable.selectAll()
+                    .where { UsersTable.id eq userUuid }
+                    .singleOrNull() ?: return@transaction "not_found"
+
+                if (target[UsersTable.role].equals("superadmin", ignoreCase = true)) {
+                    return@transaction "protected"
+                }
+                if (!target[UsersTable.isActive]) return@transaction "unchanged"
+
+                UsersTable.update({ UsersTable.id eq userUuid }) {
+                    it[UsersTable.isActive] = false
+                }
+                SessionsTable.deleteWhere { SessionsTable.userId eq userUuid }
+                "dismissed"
+            }
+
+            when (result) {
+                "not_found" -> return@post call.respond(HttpStatusCode.NotFound, "Employee not found")
+                "protected" -> return@post call.respond(HttpStatusCode.Forbidden, "Нельзя уволить superadmin")
+            }
+
+            com.proles.server.config.PermissionMiddleware.invalidateUserCache(userUuid)
+            call.respond(HttpStatusCode.OK, mapOf("isActive" to false, "status" to result))
+        }
+
+        // Восстановление учётной записи; прежние сессии не восстанавливаются.
+        post("/{userId}/restore") {
+            if (!call.checkPermission(Permission.EMPLOYEES, "edit")) return@post
+            val session = call.checkUserSession() ?: return@post
+            val userUuid = runCatching { UUID.fromString(call.parameters["userId"]) }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+
+            if (session.userId == userUuid) {
+                return@post call.respond(HttpStatusCode.Forbidden, "Нельзя восстановить собственную учётную запись из этого сеанса")
+            }
+
+            val result = transaction {
+                val target = UsersTable.selectAll()
+                    .where { UsersTable.id eq userUuid }
+                    .singleOrNull() ?: return@transaction "not_found"
+                if (target[UsersTable.isActive]) return@transaction "unchanged"
+
+                UsersTable.update({ UsersTable.id eq userUuid }) {
+                    it[UsersTable.isActive] = true
+                }
+                "restored"
+            }
+
+            if (result == "not_found") {
+                return@post call.respond(HttpStatusCode.NotFound, "Employee not found")
+            }
+
+            com.proles.server.config.PermissionMiddleware.invalidateUserCache(userUuid)
+            call.respond(HttpStatusCode.OK, mapOf("isActive" to true, "status" to result))
         }
 
         // 🗑 Удаление сотрудника (только для имеющих право employees.delete)

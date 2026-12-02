@@ -25,7 +25,7 @@ fun Route.authRoutes() {
                     .singleOrNull()
             }
 
-            if (user != null && BCrypt.verifyer().verify(req.password.toCharArray(), user[UsersTable.passwordHash]).verified) {
+            if (user != null && user[UsersTable.isActive] && BCrypt.verifyer().verify(req.password.toCharArray(), user[UsersTable.passwordHash]).verified) {
                 val userId = user[UsersTable.id].value
                 val deviceInfo = call.request.headers["User-Agent"] ?: "Unknown"
                 val token = SessionManager.create(userId, user[UsersTable.role], req.rememberMe, deviceInfo)
@@ -50,7 +50,8 @@ fun Route.authRoutes() {
                         phone = user[UsersTable.phone],
                         telegramUsername = user[UsersTable.telegramUsername],
                         birthDate = user[UsersTable.birthDate]?.toString(),
-                        positionId = user[UsersTable.positionId]?.value?.toString()
+                        positionId = user[UsersTable.positionId]?.value?.toString(),
+                        isActive = user[UsersTable.isActive]
                     )
                 ))
             } else {
@@ -84,7 +85,8 @@ fun Route.authRoutes() {
                     phone = it[UsersTable.phone],
                     telegramUsername = it[UsersTable.telegramUsername],
                     birthDate = it[UsersTable.birthDate]?.toString(),
-                    positionId = it[UsersTable.positionId]?.value?.toString()
+                    positionId = it[UsersTable.positionId]?.value?.toString(),
+                    isActive = it[UsersTable.isActive]
                 ))
             } ?: call.respond(HttpStatusCode.NotFound)
         }

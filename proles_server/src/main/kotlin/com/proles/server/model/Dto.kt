@@ -42,6 +42,7 @@ data class UserDto(
     val positionId: String? = null,
     val onVacation: Boolean = false,
     val isRemote: Boolean = false,
+    val isActive: Boolean = true,
     val newPassword: String? = null
 )
 
