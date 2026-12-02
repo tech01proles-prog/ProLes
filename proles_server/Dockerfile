@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1.7
+
 # ═══════════════════════════════════════════════════════
 # STAGE 1: Build Backend (Gradle)
 # ═══════════════════════════════════════════════════════
@@ -6,17 +8,25 @@ WORKDIR /app
 
 COPY gradle.properties /home/gradle/.gradle/gradle.properties
 COPY build.gradle.kts settings.gradle.kts ./
-RUN gradle dependencies --no-daemon || true
 
 COPY src ./src
 COPY serviceAccountKey.json /app/serviceAccountKey.json
 
-RUN gradle buildFatJar --no-daemon --console=plain \
-    -Dorg.gradle.daemon=false \
-    -Dorg.gradle.parallel=false \
-    -Dorg.gradle.workers.max=1 \
-    -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=384m" \
-    -Dkotlin.compiler.execution.strategy=in-process
+# Keep Gradle dependencies, task history and Kotlin compiler outputs between
+# Docker builds. This allows Kotlin incremental compilation after source edits.
+# The resulting fat JAR is copied outside /app/build because cache mounts are
+# not included in the image layer.
+RUN --mount=type=cache,id=proles-gradle-caches,target=/home/gradle/.gradle/caches,uid=1000,gid=1000,sharing=locked \
+    --mount=type=cache,id=proles-gradle-wrapper,target=/home/gradle/.gradle/wrapper,uid=1000,gid=1000,sharing=locked \
+    --mount=type=cache,id=proles-server-build,target=/app/build,uid=1000,gid=1000,sharing=locked \
+    --mount=type=cache,id=proles-server-gradle,target=/app/.gradle,uid=1000,gid=1000,sharing=locked \
+    gradle buildFatJar --no-daemon --console=plain \
+        -Dorg.gradle.daemon=false \
+        -Dorg.gradle.parallel=false \
+        -Dorg.gradle.workers.max=1 \
+        -Dorg.gradle.jvmargs="-Xmx1500m -XX:MaxMetaspaceSize=384m" \
+    && mkdir -p /app/artifacts \
+    && cp /app/build/libs/*-all.jar /app/artifacts/app.jar
 
 # ═══════════════════════════════════════════════════════
 # STAGE 2: Production Runtime
@@ -24,11 +34,10 @@ RUN gradle buildFatJar --no-daemon --console=plain \
 FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-COPY --from=builder /app/build/libs/*-all.jar app.jar
+COPY --from=builder /app/artifacts/app.jar app.jar
 COPY --from=builder /app/serviceAccountKey.json /app/serviceAccountKey.json
 
-# 🎯 Копируем ПРЕДВАРИТЕЛЬНО СОБРАННЫЙ фронтенд
-# (создан скриптом build-frontend.sh)
+# Copy the prebuilt frontend
 COPY dist /app/web-client/dist
 
 RUN apk add --no-cache curl
