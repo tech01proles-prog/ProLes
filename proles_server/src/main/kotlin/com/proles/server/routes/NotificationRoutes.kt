@@ -90,20 +90,21 @@ internal fun Route.notificationRoutes() {
                 else -> ""
             }
 
-            val targetUserIds = transaction {
-                if (req.type.uppercase() in setOf("VACATION", "TRIP", "DAYOFF_WEEKDAY")) {
-                    UsersTable.selectAll()
-                        .where {
-                            (UsersTable.role eq "admin") or
-                                (UsersTable.role eq "director")
-                        }
-                        .map { it[UsersTable.id].value }
-                        .filter { it != session.userId }
-                } else {
-                    UsersTable.selectAll()
-                        .map { it[UsersTable.id].value }
-                        .filter { it != session.userId }
-                }
+            val notificationPermission = when (req.type.uppercase()) {
+                "VACATION", "VACATION_CREATED", "VACATION_UPDATED" -> Permission.VACATIONS_MANAGE_ALL
+                "TRIP", "TRIP_CREATED", "TRIP_UPDATED", "TRIP_COMPLETED" -> Permission.BUSINESS_TRIPS_MANAGE_ALL
+                "DAYOFF_WEEKDAY" -> Permission.DAYOFFS_ALL
+                else -> null
+            }
+            val recipientCandidates = transaction {
+                UsersTable.selectAll()
+                    .where { UsersTable.isActive eq true }
+                    .map { it[UsersTable.id].value }
+            }
+            val targetUserIds = recipientCandidates.filter { recipientId ->
+                recipientId != session.userId &&
+                    (notificationPermission == null ||
+                        PermissionMiddleware.canView(recipientId, notificationPermission))
             }
 
             NotificationService.notifyUsers(

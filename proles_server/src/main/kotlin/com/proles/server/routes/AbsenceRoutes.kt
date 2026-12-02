@@ -114,10 +114,13 @@ private fun Route.vacationRoutes() {
                 }
             }
             val employeeName = transaction { UsersTable.selectAll().where { UsersTable.id eq userId }.single()[UsersTable.name] }
-            val approvers = transaction {
-                UsersTable.selectAll().where {
-                    (UsersTable.role eq "superadmin") or (UsersTable.role eq "director") or (UsersTable.role eq "admin")
-                }.map { it[UsersTable.id].value }
+            val approverCandidates = transaction {
+                UsersTable.selectAll()
+                    .where { UsersTable.isActive eq true }
+                    .map { it[UsersTable.id].value }
+            }
+            val approvers = approverCandidates.filter { approverId ->
+                PermissionMiddleware.canEdit(approverId, Permission.VACATIONS_MANAGE_ALL)
             }
             val days = endDate.toEpochDays() - startDate.toEpochDays() + 1
             val payload = absenceJson.encodeToString(mapOf("vacationId" to id.toString(), "userId" to userId.toString()))
@@ -323,11 +326,14 @@ private fun Route.dayOffRoutes() {
                 ))
 
                 // Получаем ID админов (кроме самого сотрудника)
-                val adminIds = transaction {
+                val dayOffCandidates = transaction {
                     UsersTable.selectAll()
-                        .where { (UsersTable.role eq "admin") or (UsersTable.role eq "director") }
+                        .where { UsersTable.isActive eq true }
                         .map { it[UsersTable.id].value }
-                        .filter { it != userId }
+                }
+                val adminIds = dayOffCandidates.filter { recipientId ->
+                    recipientId != userId &&
+                        PermissionMiddleware.canView(recipientId, Permission.DAYOFFS_ALL)
                 }
 
                 NotificationService.notifyUsers(

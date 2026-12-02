@@ -120,10 +120,11 @@ export function TripsPage() {
 
   // 🆕 Состояние для модального окна просмотра командировки
   const [selectedTrip, setSelectedTrip] = useState<BusinessTripDto | null>(null);
-  const isSuperAdmin = !permLoading && can('permissions', 'delete');
-  const canManagePerDiem = ['superadmin', 'admin', 'director'].includes(
-    user?.role?.trim().toLowerCase() || '',
-  );
+  const canCreateRetroactive = !permLoading && can('business_trips_retroactive', 'create');
+  const canManagePerDiem =
+    !permLoading &&
+    can('business_trips_manage_all', 'edit') &&
+    can('expenses_manage_all', 'edit');
   const formOwnerId = editingTripId
     ? selectedTrip?.userId || user?.id || ''
     : excludeSelf
@@ -342,7 +343,7 @@ export function TripsPage() {
   const handleSaveTrip = async () => {
     if (!user) return;
     const isRetroactiveAdminTrip =
-      isSuperAdmin && excludeSelf && !editingTripId && tripAction === 'create';
+      canCreateRetroactive && excludeSelf && !editingTripId && tripAction === 'create';
 
     if (isRetroactiveAdminTrip) {
       if (!retroactiveUserId) {
@@ -837,7 +838,7 @@ export function TripsPage() {
               <button onClick={() => setShowForm(false)} className="proles-modal-close">✕</button>
             </div>
             <div className="proles-modal-body">
-              {isSuperAdmin && !editingTripId && tripAction === 'create' && (
+              {canCreateRetroactive && !editingTripId && tripAction === 'create' && (
                 <div className="proles-modal-section border border-violet-200 dark:border-violet-900 bg-violet-50/60 dark:bg-violet-950/20">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1120,7 +1121,7 @@ export function TripsPage() {
               <button onClick={() => setShowForm(false)} className="proles-btn-cancel">Отмена</button>
               <button
                 onClick={handleSaveTrip}
-                disabled={saving || !form.startDate || (excludeSelf && (!isSuperAdmin || !retroactiveUserId || !form.endDate || form.startDate > todayDate || form.endDate > todayDate))}
+                disabled={saving || !form.startDate || (excludeSelf && (!canCreateRetroactive || !retroactiveUserId || !form.endDate || form.startDate > todayDate || form.endDate > todayDate))}
                 className="proles-btn-save"
               >
                 {saving ? '⏳ Сохранение...' : (editingTripId ? '💾 Сохранить' : '💾 Создать')}
