@@ -47,6 +47,12 @@ object NotificationService {
     )
 
     private fun telegramConfig(userId: UUID, preferenceKey: String = ""): TelegramConfig = transaction {
+        val active = UsersTable.selectAll()
+            .where { (UsersTable.id eq userId) and (UsersTable.isActive eq true) }
+            .limit(1)
+            .any()
+        if (!active) return@transaction TelegramConfig(false, null)
+
         val pref = NotificationPreferencesTable.selectAll()
             .where { NotificationPreferencesTable.userId eq userId }
             .singleOrNull()
@@ -434,7 +440,10 @@ object NotificationService {
     ) {
         val directors = transaction {
             UsersTable.selectAll()
-                .where { UsersTable.role eq "director" }
+                .where {
+                    (UsersTable.role eq "director") and
+                        (UsersTable.isActive eq true)
+                }
                 .map { it[UsersTable.id].value }
                 .distinct()
         }

@@ -229,6 +229,7 @@ internal fun Route.userRoutes() {
                     it[UsersTable.isActive] = false
                 }
                 SessionsTable.deleteWhere { SessionsTable.userId eq userUuid }
+                FcmTokensTable.deleteWhere { FcmTokensTable.userId eq userUuid }
                 "dismissed"
             }
 
@@ -257,6 +258,9 @@ internal fun Route.userRoutes() {
                 val target = UsersTable.selectAll()
                     .where { UsersTable.id eq userUuid }
                     .singleOrNull() ?: return@transaction "not_found"
+                if (target[UsersTable.role].equals("superadmin", ignoreCase = true)) {
+                    return@transaction "protected"
+                }
                 if (target[UsersTable.isActive]) return@transaction "unchanged"
 
                 UsersTable.update({ UsersTable.id eq userUuid }) {
@@ -267,6 +271,9 @@ internal fun Route.userRoutes() {
 
             if (result == "not_found") {
                 return@post call.respond(HttpStatusCode.NotFound, "Employee not found")
+            }
+            if (result == "protected") {
+                return@post call.respond(HttpStatusCode.Forbidden, "Нельзя восстановить superadmin через этот endpoint")
             }
 
             com.proles.server.config.PermissionMiddleware.invalidateUserCache(userUuid)
