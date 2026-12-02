@@ -226,6 +226,7 @@ fun Application.module() {
     }
 
     ensurePermissionCompatibilityMigration()
+    ensureNotificationBroadcastPermissionMigration()
     ensureChatPermissionForExistingRoles()
 
     // 🆕 Инициализация Telegram Bot после подключения к БД:
@@ -532,8 +533,7 @@ private fun initDefaultRoles() {
             val description = config["description"] as String
             @Suppress("UNCHECKED_CAST")
             val permissions = config["permissions"] as Map<String, Actions>
-            // Каждая штатная роль получает явное значение для каждой permission.
-            // Это очищает устаревшие разрешения, которые больше не входят в её матрицу.
+            // Начальные значения для всех permission. Существующие настройки администратора сохраняются.
             val completePermissions = allPermissionKeys.associateWith { permission ->
                 permissions[permission] ?: Actions(false, false, false, false)
             }
@@ -775,6 +775,50 @@ private fun ensurePermissionCompatibilityMigration() {
             it[appliedAt] = System.currentTimeMillis()
         }
     }
+}
+
+/**
+ * Existing built-in roles already have a NOTIFICATIONS row with create=false.
+ * The generic event/broadcast endpoint is now protected by NOTIFICATIONS.create,
+ * so grant that capability to the legacy administrative roles exactly once.
+ */
+private fun ensureNotificationBroadcastPermissionMigration() {
+    transaction {
+        exec("""
+            CREATE TABLE IF NOT EXISTS application_migrations (
+                key VARCHAR(150) PRIMARY KEY,
+                applied_at BIGINT NOT NULL
+            )
+        """.trimIndent())
+
+        val migrationKey = "2026-12-notification-broadcast-permission"
+        val alreadyApplied = ApplicationMigrationsTable.selectAll()
+            .where { ApplicationMigrationsTable.key eq migrationKey }
+            .limit(1)
+            .any()
+        if (alreadyApplied) return@transaction
+
+        setOf("superadmin", "admin", "director").forEach { roleName ->
+            val roleId = RolesTable.selectAll()
+                .where { RolesTable.name eq roleName }
+                .singleOrNull()
+                ?.get(RolesTable.id)
+                ?.value
+                ?: return@forEach
+            RolePermissionsTable.update({
+                (RolePermissionsTable.roleId eq roleId) and
+                    (RolePermissionsTable.permission eq Permission.NOTIFICATIONS.key)
+            }) {
+                it[RolePermissionsTable.canCreate] = true
+            }
+        }
+
+        ApplicationMigrationsTable.insert {
+            it[key] = migrationKey
+            it[appliedAt] = System.currentTimeMillis()
+        }
+    }
+    com.proles.server.config.PermissionMiddleware.invalidateAllCache()
 }
 
 private fun ensureChatPermissionForExistingRoles() {
