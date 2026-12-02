@@ -58,6 +58,32 @@ fun Route.chatRoutes() {
             }
 
             val becameOnline = ChatRealtimeHub.register(session.userId, this)
+
+            // Close the race where the account is dismissed between the first
+            // validation and registration of this WebSocket session.
+            val revalidatedSession = SessionManager.validate(token)
+            val stillAuthorized = revalidatedSession?.userId == session.userId &&
+                PermissionMiddleware.canView(session.userId, Permission.CHAT)
+            if (!stillAuthorized) {
+                val wentOffline = ChatRealtimeHub.unregister(session.userId, this)
+                if (wentOffline) {
+                    ChatRealtimeHub.broadcast(
+                        ChatRealtimeEvent(
+                            type = "PRESENCE_CHANGED",
+                            userId = session.userId.toString(),
+                            online = false
+                        )
+                    )
+                }
+                close(
+                    CloseReason(
+                        CloseReason.Codes.VIOLATED_POLICY,
+                        "Account inactive or access revoked"
+                    )
+                )
+                return@webSocket
+            }
+
             if (becameOnline) {
                 val deliveryUpdates = markPendingMessagesDelivered(session.userId)
                 deliveryUpdates.forEach { update ->
