@@ -6,6 +6,13 @@ import io.ktor.server.application.ApplicationCall
 import io.ktor.server.response.respond
 import java.util.UUID
 
+/**
+ * Backwards-compatible session-only guard. This helper does not grant role
+ * access; routes must apply PermissionMiddleware checks for protected actions.
+ */
+internal suspend fun ApplicationCall.requireSession(): SessionManager.Session? =
+    checkSession()
+
 internal suspend fun ApplicationCall.checkSession():
     SessionManager.Session? {
     val token = request.headers["X-Session-Token"]
