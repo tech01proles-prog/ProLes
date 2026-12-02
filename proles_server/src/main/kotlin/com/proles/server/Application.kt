@@ -363,7 +363,7 @@ private fun initDefaultRoles() {
                     "tickets" to Actions(true, true, true, true),
                     "tickets_all_view" to Actions(true, false, false, false),
                     "tickets_manage_all" to Actions(true, true, true, true),
-                    "permissions" to Actions(true, true, true, true)
+                    "permissions" to Actions(true, true, true, true),
                     "chat" to Actions(true, true, true, true),
                 )
             ),
@@ -394,7 +394,7 @@ private fun initDefaultRoles() {
                     "tickets" to Actions(true, true, true, true),
                     "tickets_all_view" to Actions(true, false, false, false),
                     "tickets_manage_all" to Actions(true, true, true, true),
-                    "permissions" to Actions(true, false, true, false)
+                    "permissions" to Actions(true, false, true, false),
                     "chat" to Actions(true, true, true, true),
                 )
             ),
@@ -425,7 +425,7 @@ private fun initDefaultRoles() {
                     "tickets" to Actions(true, false, false, false),
                     "tickets_all_view" to Actions(true, false, false, false),
                     "tickets_manage_all" to Actions(true, true, true, true),
-                    "permissions" to Actions(true, false, false, false)
+                    "permissions" to Actions(true, false, false, false),
                     "chat" to Actions(true, true, true, true),
                 )
             ),
@@ -455,7 +455,7 @@ private fun initDefaultRoles() {
                     "tickets" to Actions(true, true, false, false),
                     "tickets_all_view" to Actions(false, false, false, false),
                     "tickets_manage_all" to Actions(false, false, false, false),
-                    "permissions" to Actions(false, false, false, false)
+                    "permissions" to Actions(false, false, false, false),
                     "chat" to Actions(true, true, true, true),
                 )
             ),
@@ -472,7 +472,7 @@ private fun initDefaultRoles() {
                     "notifications_all_view" to Actions(false, false, false, false),
                     "tickets" to Actions(true, true, false, false),
                     "tickets_all_view" to Actions(false, false, false, false),
-                    "tickets_manage_all" to Actions(false, false, false, false)
+                    "tickets_manage_all" to Actions(false, false, false, false),
                     "chat" to Actions(true, true, true, true),
                 )
             ),
@@ -486,7 +486,7 @@ private fun initDefaultRoles() {
                     "notifications_all_view" to Actions(false, false, false, false),
                     "tickets" to Actions(true, true, false, false),
                     "tickets_all_view" to Actions(false, false, false, false),
-                    "tickets_manage_all" to Actions(false, false, false, false)
+                    "tickets_manage_all" to Actions(false, false, false, false),
                     "chat" to Actions(true, true, true, true),
                 )
             ),
@@ -516,7 +516,7 @@ private fun initDefaultRoles() {
                     "tickets" to Actions(true, true, false, false),
                     "tickets_all_view" to Actions(false, false, false, false),
                     "tickets_manage_all" to Actions(false, false, false, false),
-                    "permissions" to Actions(false, false, false, false)
+                    "permissions" to Actions(false, false, false, false),
                     "chat" to Actions(true, true, true, true),
                 )
             )
