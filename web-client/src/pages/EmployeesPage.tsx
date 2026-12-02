@@ -18,6 +18,15 @@ export function EmployeesPage() {
   const [positions, setPositions] = useState<PositionDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  const [currentUserId] = useState(() => {
+    try {
+      const current = JSON.parse(localStorage.getItem('proles_user') || 'null');
+      return typeof current?.id === 'string' ? current.id : '';
+    } catch {
+      return '';
+    }
+  });
   const [showForm, setShowForm] = useState(false);
   const [editingUser, setEditingUser] = useState<UserDto | null>(null);
   const [saving, setSaving] = useState(false);
@@ -154,11 +163,44 @@ export function EmployeesPage() {
     }
   };
 
-  const filtered = users.filter(u =>
-    u.name.toLowerCase().includes(search.toLowerCase()) ||
-    u.login.toLowerCase().includes(search.toLowerCase()) ||
-    u.position.toLowerCase().includes(search.toLowerCase())
-  );
+  const handleDismiss = async (user: UserDto) => {
+    if (!confirm(
+      `Уволить сотрудника «${user.name}»? Он потеряет доступ к системе, но все его записи, зарплаты, расходы и документы останутся в базе.`
+    )) return;
+    try {
+      await api.post(`/users/${user.id}/dismiss`);
+      await loadUsers();
+    } catch (err: any) {
+      const message = err?.response?.data;
+      alert(typeof message === 'string' ? message : 'Не удалось уволить сотрудника');
+    }
+  };
+
+  const handleRestore = async (user: UserDto) => {
+    if (!confirm(`Восстановить доступ сотруднику «${user.name}»? Ему потребуется войти в систему заново.`)) return;
+    try {
+      await api.post(`/users/${user.id}/restore`);
+      await loadUsers();
+    } catch (err: any) {
+      const message = err?.response?.data;
+      alert(typeof message === 'string' ? message : 'Не удалось восстановить сотрудника');
+    }
+  };
+
+  const filtered = users.filter((u) => {
+    const isActive = u.isActive !== false;
+    const matchesStatus =
+      statusFilter === 'all' ||
+      (statusFilter === 'active' && isActive) ||
+      (statusFilter === 'inactive' && !isActive);
+    const query = search.trim().toLowerCase();
+    const matchesSearch =
+      !query ||
+      u.name.toLowerCase().includes(query) ||
+      u.login.toLowerCase().includes(query) ||
+      u.position.toLowerCase().includes(query);
+    return matchesStatus && matchesSearch;
+  });
 
   // Загрузка статистики для профиля
   useEffect(() => {
@@ -254,6 +296,26 @@ export function EmployeesPage() {
           className="input pl-10"
         />
       </div>
+      <div className="flex flex-wrap gap-2">
+        {([
+          { value: 'active', label: 'Активные', count: users.filter((u) => u.isActive !== false).length },
+          { value: 'inactive', label: 'Уволенные', count: users.filter((u) => u.isActive === false).length },
+          { value: 'all', label: 'Все', count: users.length },
+        ] as const).map((filter) => (
+          <button
+            key={filter.value}
+            type="button"
+            onClick={() => setStatusFilter(filter.value)}
+            className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+              statusFilter === filter.value
+                ? 'bg-indigo-600 text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
+            }`}
+          >
+            {filter.label} ({filter.count})
+          </button>
+        ))}
+      </div>
 
       {/* Список сотрудников */}
       {loading ? (
@@ -268,7 +330,7 @@ export function EmployeesPage() {
           {filtered.map(user => (
             <div 
               key={user.id} 
-              className="card p-5 group hover:shadow-md transition-all cursor-pointer"
+              className={`card p-5 group hover:shadow-md transition-all cursor-pointer ${user.isActive === false ? "opacity-75" : ""}`}
               onClick={() => setProfileUser(user)}
             >
               <div className="flex items-start gap-3 mb-3">
@@ -281,13 +343,20 @@ export function EmployeesPage() {
                   {user.position && (
                     <div className="text-sm text-slate-600 dark:text-slate-400 mt-1 truncate">{user.position}</div>
                   )}
+                  <span className={`inline-flex mt-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    user.isActive === false
+                      ? 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
+                      : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  }`}>
+                    {user.isActive === false ? 'Уволен' : 'Активен'}
+                  </span>
                 </div>
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800" onClick={(e) => e.stopPropagation()}>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${ROLE_COLORS[user.role] || ROLE_COLORS.employee}`}>
                   {user.role}
                 </span>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   {canEdit && (
                     <button
                       onClick={() => openEditForm(user)}
@@ -296,9 +365,27 @@ export function EmployeesPage() {
                       ✏️ Изменить
                     </button>
                   )}
+                  {canEdit && user.role.toLowerCase() !== 'superadmin' && user.id !== currentUserId && (
+                    user.isActive === false ? (
+                      <button
+                        onClick={() => handleRestore(user)}
+                        className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 px-3 py-1.5 rounded-lg transition-colors"
+                      >
+                        ↩ Восстановить
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => handleDismiss(user)}
+                        className="text-xs font-medium text-amber-700 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30 px-3 py-1.5 rounded-lg transition-colors"
+                      >
+                        Уволить
+                      </button>
+                    )
+                  )}
                   {canDelete && user.role !== 'superadmin' && (
                     <button
                       onClick={() => handleDelete(user.id)}
+                      title="Удалить сотрудника и все связанные данные без возможности восстановления"
                       className="text-xs font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 px-3 py-1.5 rounded-lg transition-colors"
                     >
                       🗑

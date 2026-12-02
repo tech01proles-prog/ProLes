@@ -80,32 +80,25 @@ export function Layout() {
     setMobileMenuOpen(false);
   }, [location.pathname]);
 
-  const isDirector = user?.role?.trim().toLowerCase() === 'director';
-
   const hasManagement =
-    isDirector ||
     can('projects', 'view') ||
+    can('employees', 'view') ||
     can('dayoffs_all', 'view') ||
     can('payroll', 'view') ||
     can('analytics', 'view') ||
-    can('permissions', 'view');
+    can('permissions', 'view') ||
+    can('director_expenses', 'view') ||
+    can('business_trips_manage_all', 'view');
 
   const navigation = useMemo(() => {
     return NAVIGATION_ITEMS.filter((item) => {
-      if (isDirector && item.to === '/timesheet') return false;
-      if (item.directorOnly && !isDirector) return false;
       if (item.section === 'management') return hasManagement;
       if (!item.permission || !item.action) return true;
 
-      const timesheetOverride =
-        item.to === '/timesheet' && user?.login === 'a.ermashkevich';
-
-      return (
-        timesheetOverride ||
-        (!permissionsLoading && can(item.permission, item.action))
-      );
+      const permissionKeys = [item.permission, ...(item.additionalPermissions || [])];
+      return !permissionsLoading && permissionKeys.some((permission) => can(permission, item.action!));
     });
-  }, [can, hasManagement, permissionsLoading, user?.login, user?.role]);
+  }, [can, hasManagement, permissionsLoading]);
 
   const workspaceItems = navigation.filter(
     (item) => item.section === 'workspace',

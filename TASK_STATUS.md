@@ -1,6 +1,6 @@
 # ProLes — статус выполнения TASKS.txt
 
-Последнее обновление: 2026-09-29
+Последнее обновление: 2026-12-02
 
 ## Правила
 
@@ -174,3 +174,20 @@
 - [ ] Размер и SHA-256 расшифрованного файла совпадают с оригиналом.
 - [ ] Повторный clientMessageId не создаёт второй файл.
 - [ ] Предыдущие сообщения загружаются без пропусков.
+
+## RBAC completion and employee lifecycle — 2026-12-02
+
+- [x] Add dedicated RBAC permissions for incomes and personal timesheet.
+- [x] Replace the personal-timesheet login exception with a user-level permission grant.
+- [x] Remove the unused role-allow-list session helper.
+- [x] Route income permissions and finance notifications through RBAC.
+- [x] Route director-expense scope changes through the director-expenses permission.
+- [x] Route ticket receipt finance notifications through the ticket-management permission.
+- [x] Exclude inactive employees from new notification deliveries.
+- [x] Add persistent users.is_active state and migrate existing users as active.
+- [x] Reject login and invalidate existing sessions for inactive employees.
+- [x] Add dismiss/restore endpoints without deleting historical or linked records.
+- [x] Add employee status filters and Dismiss/Restore actions in WEB.
+- [ ] Owner verification: WEB and SERVER build and role-matrix scenarios.
+
+Status: CODE COMPLETE / BUILD PENDING

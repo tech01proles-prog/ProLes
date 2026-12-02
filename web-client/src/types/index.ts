@@ -17,6 +17,7 @@ export interface UserDto {
   positionId: string | null;
   onVacation?: boolean;
   isRemote: boolean;
+  isActive?: boolean;
   newPassword?: string;
 }
 

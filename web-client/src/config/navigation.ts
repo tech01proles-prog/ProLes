@@ -8,7 +8,7 @@ export interface NavigationItem {
   icon: string;
   permission?: string;
   action?: NavigationAction;
-  directorOnly?: boolean;
+  additionalPermissions?: string[];
   iconGradient?: string;
   section: 'workspace' | 'management';
 }
@@ -30,6 +30,7 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     description: 'Табель и учёт рабочего времени',
     icon: '◷',
     permission: 'timesheet',
+    additionalPermissions: ['personal_timesheet'],
     action: 'view',
     section: 'workspace',
   },
@@ -91,7 +92,8 @@ export const NAVIGATION_ITEMS: NavigationItem[] = [
     label: 'Расходы учредителей',
     description: 'Личные расходы директоров',
     icon: '₽',
-    directorOnly: true,
+    permission: 'director_expenses',
+    action: 'view',
     section: 'management',
   },
   {

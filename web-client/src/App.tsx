@@ -23,28 +23,16 @@ import { ProjectDetailPage } from './pages/ProjectDetailPage';
 import { CostCalculationPage } from './pages/CostCalculationPage';
 import { EmployeesPage } from './pages/EmployeesPage';
 import { EmployeeStatsPage } from './pages/EmployeeStatsPage';
-import { useEffect, useState } from 'react';
-import type { UserDto } from './types';
 import { usePermissions } from './hooks/usePermissions';
-
 
 function TimesheetRoute() {
   const { can, loading } = usePermissions();
-  const [user, setUser] = useState<UserDto | null>(null);
-
-  useEffect(() => {
-    const stored = localStorage.getItem('proles_user');
-    if (stored) {
-      try { setUser(JSON.parse(stored)); } catch {}
-    }
-  }, []);
 
   if (loading) {
     return <div className="flex justify-center py-20"><div className="animate-spin text-3xl">⏳</div></div>;
   }
 
-  const isDirector = user?.role?.trim().toLowerCase() === 'director';
-  const allowed = !isDirector && (can('timesheet', 'view') || user?.login === 'a.ermashkevich');
+  const allowed = can('timesheet', 'view') || can('personal_timesheet', 'view');
   return allowed ? <TimesheetPage /> : <Navigate to="/" replace />;
 }
 
