@@ -120,7 +120,7 @@ export function TripsPage() {
 
   // 🆕 Состояние для модального окна просмотра командировки
   const [selectedTrip, setSelectedTrip] = useState<BusinessTripDto | null>(null);
-  const isSuperAdmin = !permLoading && user?.role?.trim().toLowerCase() === 'superadmin';
+  const isSuperAdmin = !permLoading && can('permissions', 'delete');
   const canManagePerDiem = ['superadmin', 'admin', 'director'].includes(
     user?.role?.trim().toLowerCase() || '',
   );

@@ -115,7 +115,9 @@ function PendingReceiptPreview({ file }: { file: File }) {
 export function ExpensesPage({ directorMode = false }: { directorMode?: boolean }) {
   const [searchParams] = useSearchParams();
   const [user, setUser] = useState<UserDto | null>(null);
-  const isDirector = user?.role?.trim().toLowerCase() === 'director';
+  const { can } = usePermissions();
+  const canViewDirectorExpenses = can('director_expenses', 'view');
+  const canCreateDirectorExpenses = can('director_expenses', 'create');
 
   useEffect(() => {
     const stored = localStorage.getItem('proles_user');
@@ -125,10 +127,9 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
   }, []);
 
   useEffect(() => {
-    if (directorMode && user && !isDirector) window.location.replace('/');
-  }, [directorMode, isDirector, user]);
+    if (directorMode && !canViewDirectorExpenses) window.location.replace('/');
+  }, [directorMode, canViewDirectorExpenses]);
 
-  const { can } = usePermissions();
   const canViewAll = can('expenses_all', 'view');
 
   const [scope, setScope] = useState<'my' | 'all'>('my');
@@ -941,7 +942,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
                     </div>
                   )}
 
-                  {formType === 'EXPENSE' && isDirector && !directorMode && (
+                  {formType === 'EXPENSE' && canCreateDirectorExpenses && !directorMode && (
                     <div className="proles-input-group">
                       <label>Область расхода</label>
 

@@ -40,8 +40,6 @@ type EmployeeBalance = { userId: string; balance: number; transactions: Employee
 
 export function PayrollPage() {
   const [user, setUser] = useState<UserDto | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [isManager, setIsManager] = useState(false);
   const [tab, setTab] = useState<'my' | 'all'>('my');
 
   // Личные данные
@@ -98,6 +96,7 @@ export function PayrollPage() {
 
   const { can } = usePermissions();
   const { addToast } = useToast();
+  const canViewEmployees = can('employees', 'view');
   const canManageEmployeePayroll = can('payroll', 'view') && (can('payroll', 'create') || can('payroll', 'edit') || can('payroll', 'delete'));
 
   const loadEmployeeHours = useCallback(async (employeeId: string) => {
@@ -185,10 +184,7 @@ export function PayrollPage() {
     const stored = localStorage.getItem('proles_user');
     if (stored) {
       try {
-        const u = JSON.parse(stored);
-        setUser(u);
-        setIsAdmin(['admin', 'director', 'superadmin'].includes(u.role));
-        setIsManager(u.role === 'manager');
+        setUser(JSON.parse(stored));
       } catch {}
     }
   }, []);
@@ -199,7 +195,7 @@ export function PayrollPage() {
 
     const [projRes, usersRes] = await Promise.allSettled([
       api.get<ProjectDto[]>('/projects'),
-      isAdmin ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] }),
+      canViewEmployees ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] }),
     ]);
     setAllProjects(projRes.status === 'fulfilled' ? projRes.value.data : []);
     setAllUsers(usersRes.status === 'fulfilled' ? usersRes.value.data : []);
@@ -219,14 +215,14 @@ export function PayrollPage() {
     } finally {
       setLoading(false);
     }
-  }, [user, isAdmin, canManageEmployeePayroll, calcPeriod.year, calcPeriod.month]);
+  }, [user, canViewEmployees, canManageEmployeePayroll, calcPeriod.year, calcPeriod.month]);
 
   const loadAdminData = useCallback(async () => {
-    if (!isAdmin && !canManageEmployeePayroll) return;
+    if (!canManageEmployeePayroll) return;
     setLoading(true);
     try {
       const [usersRes, projRes, recRes, payrollUsersRes] = await Promise.allSettled([
-        api.get<UserDto[]>('/users'),
+        canViewEmployees ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] }),
         api.get<ProjectDto[]>('/projects'),
         api.get<SalaryRecordDto[]>('/payroll/records'),
         canManageEmployeePayroll ? api.get<UserDto[]>('/payroll/users') : Promise.resolve({ data: [] }),
@@ -243,7 +239,7 @@ export function PayrollPage() {
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, canManageEmployeePayroll]);
+  }, [canViewEmployees, canManageEmployeePayroll]);
 
   useEffect(() => {
     if (tab === 'my') loadMyData();
@@ -500,7 +496,7 @@ export function PayrollPage() {
                         {Object.entries(COMPONENT_TYPES).map(([key, cfg]) => {
                           const type = key as SalaryComponentType;
                           const isMarginPercent = type === 'MARGIN_PERCENT';
-                          const canSelectMargin = isAdmin || isManager;
+                          const canSelectMargin = can('payroll', 'edit');
                           const selected = form.type === type;
 
                           if (isMarginPercent && !canSelectMargin) return null;

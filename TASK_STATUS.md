@@ -191,3 +191,10 @@
 - [ ] Owner verification: WEB and SERVER build and role-matrix scenarios.
 
 Status: CODE COMPLETE / BUILD PENDING
+
+- [x] Apply role-free permission checks to the WEB management, trip, expenses, payroll and timesheet screens.
+- [x] Enforce CHAT permission for REST and WebSocket requests; preserve Chat access for standard roles.
+- [x] Disconnect active chat sockets when an employee is dismissed.
+- [x] Exclude dismissed employees from the Chat user picker and new direct conversations.
+- [ ] Owner verification: WEB/SERVER build, access matrix, dismissal and restore flows.
+
