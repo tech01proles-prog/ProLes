@@ -346,11 +346,6 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
             _entries.value = cachedEntries
         }
 
-        val cachedExpenses = LocalDataStore.getExpenses(context, user.id)
-        if (!can("expenses_all")) {
-            if (cachedExpenses.isNotEmpty()) _expenses.value = cachedExpenses
-        }
-
         val cachedIncomes = LocalDataStore.getIncomes(context, user.id)
         if (cachedIncomes.isNotEmpty()) _incomes.value = cachedIncomes
 
