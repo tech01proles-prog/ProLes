@@ -37,8 +37,11 @@ fun PermissionsScreen(
     val user by viewModel.user.collectAsState()
     val roles by viewModel.roles.collectAsState()
     val employees by viewModel.employees.collectAsState()
+    val userPermissions by viewModel.userPermissions.collectAsState()
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    val canEditPermissions = user != null &&
+        (userPermissions["permissions"]?.canEdit == true)
     val isSuperAdmin = user?.role == "superadmin"
 
     // Загружаем данные при открытии
@@ -55,7 +58,7 @@ fun PermissionsScreen(
                     Column {
                         Text("🔐 Права доступа", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            if (isSuperAdmin) "Superadmin: полный доступ" else "Только просмотр ролей",
+                            if (canEditPermissions) "Управление разрешениями" else "Только просмотр ролей",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -72,7 +75,7 @@ fun PermissionsScreen(
         Column(modifier = modifier.padding(padding).fillMaxSize()) {
             ProlesHero(
                 title = "Права доступа",
-                subtitle = if (isSuperAdmin) "Полное управление ролями и разрешениями" else "Просмотр доступных прав команды",
+                subtitle = if (canEditPermissions) "Управление ролями и разрешениями" else "Просмотр доступных прав команды",
                 icon = Icons.Default.AdminPanelSettings,
                 gradient = listOf(Color(0xFF2563EB), Color(0xFF06B6D4), Color(0xFF4F46E5))
             )
@@ -97,7 +100,7 @@ fun PermissionsScreen(
                 0 -> RolesTab(
                     roles = roles,
                     viewModel = viewModel,
-                    isSuperAdmin = isSuperAdmin,
+                    canEditPermissions = canEditPermissions,
                     onEditRole = { role ->
                         Log.d("PermissionsScreen", "💾 Saving role: ${role.name}")
                         val permissionsData = role.permissions.map { perm ->
@@ -115,7 +118,8 @@ fun PermissionsScreen(
                 1 -> UsersTab(
                     employees = employees,
                     viewModel = viewModel,
-                    isSuperAdmin = isSuperAdmin
+                    canEditPermissions = canEditPermissions,
+                    isCurrentSuperAdmin = isSuperAdmin
                 )
             }
         }
@@ -129,7 +133,7 @@ fun PermissionsScreen(
 private fun RolesTab(
     roles: List<Role>,
     viewModel: TimesheetViewModel,
-    isSuperAdmin: Boolean,
+    canEditPermissions: Boolean,
     onEditRole: (Role) -> Unit
 ) {
     var editingRole by remember { mutableStateOf<Role?>(null) }
@@ -154,8 +158,8 @@ private fun RolesTab(
             items(roles, key = { it.id }) { role ->
                 RoleCard(
                     role = role,
-                    isSuperAdmin = isSuperAdmin,
-                    onClick = { if (isSuperAdmin) editingRole = role }
+                    canEditPermissions = canEditPermissions,
+                    onClick = { if (canEditPermissions) editingRole = role }
                 )
             }
         }
@@ -186,7 +190,7 @@ private fun RolesTab(
 @Composable
 private fun RoleCard(
     role: Role,
-    isSuperAdmin: Boolean,
+    canEditPermissions: Boolean,
     onClick: () -> Unit
 ) {
     val viewCount = role.permissions.count { it.canView }
@@ -197,7 +201,7 @@ private fun RoleCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = isSuperAdmin, onClick = onClick),
+            .clickable(enabled = canEditPermissions, onClick = onClick),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(
             containerColor = when (role.name) {
@@ -243,7 +247,7 @@ private fun RoleCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (isSuperAdmin) {
+                if (canEditPermissions) {
                     Icon(
                         Icons.Default.Edit,
                         contentDescription = "Редактировать",
@@ -501,7 +505,8 @@ private fun PermissionCheckbox(checked: Boolean, onCheckedChange: (Boolean) -> U
 private fun UsersTab(
     employees: List<User>,
     viewModel: TimesheetViewModel,
-    isSuperAdmin: Boolean
+    canEditPermissions: Boolean,
+    isCurrentSuperAdmin: Boolean
 ) {
     var editingUser by remember { mutableStateOf<User?>(null) }
     var searchText by remember { mutableStateOf("") }
@@ -535,7 +540,7 @@ private fun UsersTab(
             items(filteredEmployees, key = { it.id }) { emp ->
                 EmployeeOverrideCard(
                     employee = emp,
-                    canEdit = isSuperAdmin || emp.role != "superadmin",
+                    canEdit = canEditPermissions && (isCurrentSuperAdmin || emp.role != "superadmin"),
                     onClick = { editingUser = emp }
                 )
             }

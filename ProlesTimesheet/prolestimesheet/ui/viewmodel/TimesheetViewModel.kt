@@ -116,8 +116,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
      * Может ли текущий пользователь просматривать раздел.
      */
     fun canView(permissionKey: String): Boolean {
-        val user = user.value ?: return false
-        if (user.role == "superadmin") return true
+        if (user.value == null) return false
         return userPermissions.value[permissionKey]?.canView ?: false
     }
 
@@ -125,8 +124,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
      * Может ли текущий пользователь создавать записи в разделе.
      */
     fun canCreate(permissionKey: String): Boolean {
-        val user = user.value ?: return false
-        if (user.role == "superadmin") return true
+        if (user.value == null) return false
         return userPermissions.value[permissionKey]?.canCreate ?: false
     }
 
@@ -134,8 +132,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
      * Может ли текущий пользователь редактировать записи в разделе.
      */
     fun canEdit(permissionKey: String): Boolean {
-        val user = user.value ?: return false
-        if (user.role == "superadmin") return true
+        if (user.value == null) return false
         return userPermissions.value[permissionKey]?.canEdit ?: false
     }
 
@@ -143,8 +140,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
      * Может ли текущий пользователь удалять записи в разделе.
      */
     fun canDelete(permissionKey: String): Boolean {
-        val user = user.value ?: return false
-        if (user.role == "superadmin") return true
+        if (user.value == null) return false
         return userPermissions.value[permissionKey]?.canDelete ?: false
     }
 

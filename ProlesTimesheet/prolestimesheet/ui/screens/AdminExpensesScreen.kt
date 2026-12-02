@@ -89,6 +89,9 @@ fun AdminExpensesScreen(
     val employees by viewModel.employees.collectAsState()
     val allExpenses by viewModel.expenses.collectAsState()
     val projects by viewModel.projects.collectAsState()
+    val userPermissions by viewModel.userPermissions.collectAsState()
+    val canViewAllHours = userPermissions["timesheet_all"]?.canView == true
+    val canViewAllExpenses = userPermissions["expenses_all"]?.canView == true
 
     // Состояния фильтра
     val (defaultStart, defaultEnd) = remember { currentMonthRange() }
@@ -101,11 +104,11 @@ fun AdminExpensesScreen(
     // Применение initialEmployeeId (один раз при входе из мини-профиля)
     var initialApplied by remember { mutableStateOf(false) }
     // 🔥 ПРИНУДИТЕЛЬНАЯ ПЕРЕЗАГРУЗКА всех записей для админа
-    LaunchedEffect(Unit) {
-        val user = viewModel.user.value
-        if (user?.role in listOf("admin", "director", "superadmin")) {
-            android.util.Log.d("AdminExpenses", "🔄 Загружаем все расходы и записи для админа")
+    LaunchedEffect(canViewAllHours, canViewAllExpenses) {
+        if (canViewAllHours) {
             viewModel.repository.loadAllEntries()
+        }
+        if (canViewAllExpenses) {
             viewModel.repository.loadAllExpenses()
         }
         android.util.Log.d("AdminExpenses", "📊 Всего расходов: ${allExpenses.size}")

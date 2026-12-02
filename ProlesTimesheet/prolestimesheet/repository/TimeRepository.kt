@@ -73,6 +73,17 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
     private val _userPermissions = MutableStateFlow<com.example.prolestimesheet.model.UserEffectivePermissions>(emptyMap())
     val userPermissionsFlow: StateFlow<com.example.prolestimesheet.model.UserEffectivePermissions> = _userPermissions.asStateFlow()
 
+    private fun can(permission: String, action: String = "view"): Boolean {
+        val actions = _userPermissions.value[permission] ?: return false
+        return when (action) {
+            "view" -> actions.canView
+            "create" -> actions.canCreate
+            "edit" -> actions.canEdit
+            "delete" -> actions.canDelete
+            else -> false
+        }
+    }
+
     val pendingSyncCount: StateFlow<Int> = syncRepository.observePendingCount()
         .stateIn(CoroutineScope(Dispatchers.Main), SharingStarted.Lazily, 0)
 
@@ -234,31 +245,42 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
         getFcmToken()?.let { token ->
             registerFcmToken(resp.user.id, token)
         }
-        loadUserPermissions()  // 🆕 Загружаем права
-        // 🔥 ИСПРАВЛЕНО: для админа сразу грузим ВСЕ данные (минуя loadExpenses)
-        if (resp.user.role == "admin" || resp.user.role == "director" || resp.user.role == "superadmin") {
+        loadUserPermissions()
+
+        // Each dataset is loaded at the scope granted by the effective RBAC permissions.
+        if (can("employees")) {
             loadEmployees()
-            // 🔥 Грузим все записи и расходы БЕЗ throttling
+        }
+
+        if (can("timesheet_all")) {
             val allEntries = apiClient.fetchAllEntries().getOrDefault(emptyList())
             if (allEntries.isNotEmpty()) _entries.value = allEntries
-            val allExp = apiClient.fetchAllExpenses().getOrDefault(emptyList())
-            if (allExp.isNotEmpty()) _expenses.value = allExp
-            // 🆕 Все командировки (для аналитики)
-            loadAllBusinessTrips()
+        }
 
-            // 🆕 Доходы всех сотрудников (для аналитики)
-            val allInc = apiClient.fetchAllIncomes().getOrDefault(emptyList())
-            if (allInc.isNotEmpty()) {
-                _incomes.value = allInc
-                // Сохраняем в кэш для текущего пользователя
-                LocalDataStore.saveIncomes(context, resp.user.id, allInc.filter { it.userId == resp.user.id })
-            }
-            Log.d("Repository", "✅ Admin data loaded: ${allEntries.size} entries, ${allExp.size} expenses")
+        if (can("expenses_all")) {
+            val allExpenses = apiClient.fetchAllExpenses().getOrDefault(emptyList())
+            if (allExpenses.isNotEmpty()) _expenses.value = allExpenses
+        } else {
+            loadExpenses(resp.user.id)
+        }
+
+        if (can("business_trips_all")) {
+            loadAllBusinessTrips()
         } else {
             loadBusinessTrips(resp.user.id)
-            // Для обычного сотрудника — только свои расходы
-            loadExpenses(resp.user.id)
-            // 🆕 Загружаем доходы сотрудника
+        }
+
+        if (can("incomes")) {
+            val allIncomes = apiClient.fetchAllIncomes().getOrDefault(emptyList())
+            if (allIncomes.isNotEmpty()) {
+                _incomes.value = allIncomes
+                LocalDataStore.saveIncomes(
+                    context,
+                    resp.user.id,
+                    allIncomes.filter { it.userId == resp.user.id }
+                )
+            }
+        } else {
             loadIncomes(resp.user.id)
         }
         resp.user
@@ -313,26 +335,24 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
         _vacations.value = vacations
         _profiles.value = LocalDataStore.getProfiles(context)
         _employees.value = LocalDataStore.getProfiles(context)
+        _userPermissions.value = LocalDataStore.getUserPermissions(context)
 
         // 🔥 Загружаем dayOffs из кэша (быстрый старт)
         _dayOffsFlow.value = LocalDataStore.getDayOffs(context, user.id)
 
-        // 🔥 ИСПРАВЛЕНО: для админа сразу показываем кэш, потом обновляем
-        if (user.role == "admin" || user.role == "director" || user.role == "superadmin") {
-            // Админские данные тоже из кэша, если есть
-            val cachedEntries = LocalDataStore.getEntries(context, user.id)
-            if (cachedEntries.isNotEmpty()) _entries.value = cachedEntries
-
-            // 🆕 Доходы всех сотрудников из кэша
-            val cachedIncomes = LocalDataStore.getIncomes(context, user.id)
-            if (cachedIncomes.isNotEmpty()) _incomes.value = cachedIncomes
-        } else {
-            // Для сотрудника — свои расходы из кэша
-            loadExpenses(user.id)
-            // 🆕 Доходы из кэша
-            val cachedIncomes = LocalDataStore.getIncomes(context, user.id)
-            if (cachedIncomes.isNotEmpty()) _incomes.value = cachedIncomes
+        // Restore only the cached datasets the effective permission map allows.
+        val cachedEntries = LocalDataStore.getEntries(context, user.id)
+        if (can("timesheet_all") && cachedEntries.isNotEmpty()) {
+            _entries.value = cachedEntries
         }
+
+        val cachedExpenses = LocalDataStore.getExpenses(context, user.id)
+        if (!can("expenses_all")) {
+            if (cachedExpenses.isNotEmpty()) _expenses.value = cachedExpenses
+        }
+
+        val cachedIncomes = LocalDataStore.getIncomes(context, user.id)
+        if (cachedIncomes.isNotEmpty()) _incomes.value = cachedIncomes
 
         // 🔥 В ФОНЕ: обновляем данные с сервера (если сеть есть)
         CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
@@ -343,14 +363,28 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
                 loadUserPermissions()
                 loadIncomes(user.id)  // 🆕 Обновляем доходы с сервера
 
-                if (user.role == "admin" || user.role == "director" || user.role == "superadmin") {
-                    loadEmployees()
+                // Re-check the freshly loaded permissions after network refresh.
+                if (can("employees")) loadEmployees()
+
+                if (can("timesheet_all")) {
                     val allEntries = apiClient.fetchAllEntries().getOrDefault(emptyList())
                     if (allEntries.isNotEmpty()) _entries.value = allEntries
-                    val allExp = apiClient.fetchAllExpenses().getOrDefault(emptyList())
-                    if (allExp.isNotEmpty()) _expenses.value = allExp
+                }
+
+                if (can("expenses_all")) {
+                    val allExpenses = apiClient.fetchAllExpenses().getOrDefault(emptyList())
+                    if (allExpenses.isNotEmpty()) _expenses.value = allExpenses
+                } else {
+                    loadExpenses(user.id)
+                }
+
+                if (can("business_trips_all")) {
                     loadAllBusinessTrips()
-                    Log.d("Repository", "✅ Admin data refreshed from server")
+                }
+
+                if (can("incomes")) {
+                    val allIncomes = apiClient.fetchAllIncomes().getOrDefault(emptyList())
+                    if (allIncomes.isNotEmpty()) _incomes.value = allIncomes
                 }
             } catch (e: Exception) {
                 // При офлайне — логируем, но не ломаем работу
