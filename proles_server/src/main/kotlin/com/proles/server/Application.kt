@@ -227,6 +227,7 @@ fun Application.module() {
 
     ensurePermissionCompatibilityMigration()
     ensureNotificationBroadcastPermissionMigration()
+    ensurePersonalTimesheetDefaultIsUserScoped()
     ensureChatPermissionForExistingRoles()
 
     // 🆕 Инициализация Telegram Bot после подключения к БД:
@@ -342,7 +343,6 @@ private fun initDefaultRoles() {
                 "description" to "Полный доступ ко всему",
                 "permissions" to mapOf(
                     "timesheet" to Actions(true, true, true, true),
-                    "personal_timesheet" to Actions(true, true, true, true),
                     "timesheet_all" to Actions(true, true, true, true),
                     "projects" to Actions(true, true, true, true),
                     "tnpa" to Actions(true, true, true, true),
@@ -810,6 +810,44 @@ private fun ensureNotificationBroadcastPermissionMigration() {
                     (RolePermissionsTable.permission eq Permission.NOTIFICATIONS.key)
             }) {
                 it[RolePermissionsTable.canCreate] = true
+            }
+        }
+
+        ApplicationMigrationsTable.insert {
+            it[key] = migrationKey
+            it[appliedAt] = System.currentTimeMillis()
+        }
+    }
+    com.proles.server.config.PermissionMiddleware.invalidateAllCache()
+}
+
+/**
+ * Personal-timesheet access is user-specific, not a role-wide capability.
+ * The legacy account receives a user override in the preceding compatibility migration.
+ */
+private fun ensurePersonalTimesheetDefaultIsUserScoped() {
+    transaction {
+        val migrationKey = "2026-12-personal-timesheet-user-scope"
+        val alreadyApplied = ApplicationMigrationsTable.selectAll()
+            .where { ApplicationMigrationsTable.key eq migrationKey }
+            .limit(1)
+            .any()
+        if (alreadyApplied) return@transaction
+
+        val superAdminRoleId = RolesTable.selectAll()
+            .where { RolesTable.name eq "superadmin" }
+            .singleOrNull()
+            ?.get(RolesTable.id)
+            ?.value
+        if (superAdminRoleId != null) {
+            RolePermissionsTable.update({
+                (RolePermissionsTable.roleId eq superAdminRoleId) and
+                    (RolePermissionsTable.permission eq Permission.PERSONAL_TIMESHEET.key)
+            }) {
+                it[RolePermissionsTable.canView] = false
+                it[RolePermissionsTable.canCreate] = false
+                it[RolePermissionsTable.canEdit] = false
+                it[RolePermissionsTable.canDelete] = false
             }
         }
 
