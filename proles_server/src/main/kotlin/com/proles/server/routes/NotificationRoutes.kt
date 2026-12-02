@@ -68,6 +68,7 @@ internal fun Route.notificationRoutes() {
         }
 
         post {
+            if (!call.checkPermission(Permission.NOTIFICATIONS, "create")) return@post
             val session = call.checkSession() ?: return@post
             val req = try {
                 call.receive<CreateNotificationRequest>()

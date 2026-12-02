@@ -357,7 +357,7 @@ private fun initDefaultRoles() {
                     "vacations_all" to Actions(true, true, true, true),
                     "vacations_manage_all" to Actions(true, true, true, true),
                     "dayoffs_all" to Actions(true, true, true, true),
-                    "notifications" to Actions(true, false, false, false),
+                    "notifications" to Actions(true, true, false, false),
                     "notifications_all_view" to Actions(true, false, false, false),
                     "analytics" to Actions(true, false, false, false),
                     "cost_calculation" to Actions(true, true, true, true),
@@ -388,7 +388,7 @@ private fun initDefaultRoles() {
                     "vacations_all" to Actions(true, true, false, false),
                     "vacations_manage_all" to Actions(true, true, true, true),
                     "dayoffs_all" to Actions(true, true, false, false),
-                    "notifications" to Actions(true, false, false, false),
+                    "notifications" to Actions(true, true, false, false),
                     "notifications_all_view" to Actions(true, false, false, false),
                     "analytics" to Actions(true, false, false, false),
                     "cost_calculation" to Actions(true, false, false, false),
@@ -419,7 +419,7 @@ private fun initDefaultRoles() {
                     "vacations_all" to Actions(true, false, false, false),
                     "vacations_manage_all" to Actions(true, true, true, true),
                     "dayoffs_all" to Actions(true, false, false, false),
-                    "notifications" to Actions(true, false, false, false),
+                    "notifications" to Actions(true, true, false, false),
                     "notifications_all_view" to Actions(true, false, false, false),
                     "analytics" to Actions(true, false, false, false),
                     "cost_calculation" to Actions(true, false, false, false),
@@ -560,19 +560,8 @@ private fun initDefaultRoles() {
                                 (RolePermissionsTable.permission eq perm)
                     }.singleOrNull()
 
-                if (existing != null) {
-                    // 🔄 ОБНОВЛЯЕМ существующую запись
-                    RolePermissionsTable.update({
-                        (RolePermissionsTable.roleId eq roleId) and
-                                (RolePermissionsTable.permission eq perm)
-                    }) {
-                        it[canView] = actions.v
-                        it[canCreate] = actions.c
-                        it[canEdit] = actions.e
-                        it[canDelete] = actions.d
-                    }
-                } else {
-                    // ➕ Создаём новую запись
+                if (existing == null) {
+                    // Existing RBAC settings are administrator-owned. Seed only missing rows.
                     RolePermissionsTable.insert {
                         it[RolePermissionsTable.id] = UUID.randomUUID()
                         it[RolePermissionsTable.roleId] = roleId
@@ -691,6 +680,22 @@ private fun ensurePermissionCompatibilityMigration() {
                         it[RolePermissionsTable.canDelete] = legacyManage?.get(RolePermissionsTable.canDelete) ?: false
                     }
                 }
+            }
+        }
+
+        // Preserve access for the existing administrative notification senders.
+        setOf("superadmin", "admin", "director").forEach { roleName ->
+            val roleId = RolesTable.selectAll()
+                .where { RolesTable.name eq roleName }
+                .singleOrNull()
+                ?.get(RolesTable.id)
+                ?.value
+                ?: return@forEach
+            RolePermissionsTable.update({
+                (RolePermissionsTable.roleId eq roleId) and
+                    (RolePermissionsTable.permission eq Permission.NOTIFICATIONS.key)
+            }) {
+                it[RolePermissionsTable.canCreate] = true
             }
         }
 
