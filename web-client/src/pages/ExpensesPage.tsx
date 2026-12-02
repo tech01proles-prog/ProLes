@@ -130,7 +130,10 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
     if (directorMode && !canViewDirectorExpenses) window.location.replace('/');
   }, [directorMode, canViewDirectorExpenses]);
 
-  const canViewAll = can('expenses_all', 'view');
+  const canViewAllExpenses = can('expenses_all', 'view');
+  const canViewAllIncomes = can('incomes', 'view');
+  const canViewEmployees = can('employees', 'view');
+  const canViewAll = canViewAllExpenses || canViewAllIncomes;
 
   const [scope, setScope] = useState<'my' | 'all'>('my');
   const effectiveScope = canViewAll ? scope : 'my';
@@ -260,7 +263,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
     const loadReferenceData = async () => {
       const [projectsResult, usersResult] = await Promise.allSettled([
         api.get<ProjectDto[]>('/projects'),
-        canViewAll ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] as UserDto[] }),
+        canViewEmployees ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] as UserDto[] }),
       ]);
 
       if (!active) return;
@@ -274,7 +277,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
 
     void loadReferenceData();
     return () => { active = false; };
-  }, [canViewAll]);
+  }, [canViewEmployees]);
 
   const loadData = useCallback(async (forceRefresh = false) => {
     if (!user || !dateFrom || !dateTo || dateFrom > dateTo) {
@@ -284,7 +287,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
 
     // Ключ включает сотрудника, права доступа и диапазон. Ранее загруженные
     // диапазоны остаются в памяти, а одинаковый диапазон повторно не запрашивается.
-    const rangeKey = `${user.id}:${canViewAll ? 'all' : 'self'}:${dateFrom}:${dateTo}`;
+    const rangeKey = `${user.id}:incomes-${canViewAllIncomes ? 'all' : 'self'}:expenses-${canViewAllExpenses ? 'all' : 'self'}:${dateFrom}:${dateTo}`;
     if (!forceRefresh && loadedRangeKeysRef.current.has(rangeKey)) return;
 
     const inFlightCount = inFlightRangeCountsRef.current.get(rangeKey) || 0;
@@ -299,11 +302,11 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       const params = { dateFrom, dateTo };
       const [myIncRes, allIncRes, myExpRes, allExpRes] = await Promise.allSettled([
         api.get<IncomeDto[]>('/incomes', { params: { ...params, userId: user.id } }),
-        canViewAll
+        canViewAllIncomes
           ? api.get<IncomeDto[]>('/incomes/all', { params })
           : Promise.resolve({ data: [] as IncomeDto[] }),
         api.get<ExpenseDto[]>('/expenses', { params: { ...params, userId: user.id } }),
-        canViewAll
+        canViewAllExpenses
           ? api.get<ExpenseDto[]>('/expenses/all', { params })
           : Promise.resolve({ data: [] as ExpenseDto[] }),
       ]);
@@ -317,7 +320,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       }
 
       if (allIncRes.status === 'fulfilled') {
-        if (canViewAll) setAllIncomes((current) => mergeById(current, allIncRes.value.data));
+        if (canViewAllIncomes) setAllIncomes((current) => mergeById(current, allIncRes.value.data));
       } else {
         rangeLoaded = false;
         console.error('Не удалось загрузить доходы сотрудников за период:', allIncRes.reason);
@@ -331,7 +334,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       }
 
       if (allExpRes.status === 'fulfilled') {
-        if (canViewAll) setAllExpenses((current) => mergeById(current, allExpRes.value.data));
+        if (canViewAllExpenses) setAllExpenses((current) => mergeById(current, allExpRes.value.data));
       } else {
         rangeLoaded = false;
         console.error('Не удалось загрузить расходы сотрудников за период:', allExpRes.reason);
@@ -346,7 +349,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
       activeRangeLoadsRef.current = Math.max(0, activeRangeLoadsRef.current - 1);
       setLoading(activeRangeLoadsRef.current > 0);
     }
-  }, [user, canViewAll, dateFrom, dateTo]);
+  }, [user, canViewAllIncomes, canViewAllExpenses, dateFrom, dateTo]);
 
   useEffect(() => { void loadData(); }, [loadData]);
 
@@ -391,11 +394,13 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
     };
   }, [form.projectId]);
 
-  const incomes = effectiveScope === 'all' ? allIncomes : myIncomes;
-  const expenses = effectiveScope === 'all' ? allExpenses : myExpenses;
+  const incomes = effectiveScope === 'all' && canViewAllIncomes ? allIncomes : myIncomes;
+  const expenses = effectiveScope === 'all' && canViewAllExpenses ? allExpenses : myExpenses;
   const isInSelectedPeriod = (entry: { date: string }) => entry.date >= dateFrom && entry.date <= dateTo;
   const myCount = myIncomes.filter(isInSelectedPeriod).length + myExpenses.filter(isInSelectedPeriod).length;
-  const allCount = allIncomes.filter(isInSelectedPeriod).length + allExpenses.filter(isInSelectedPeriod).length;
+  const allCount =
+    (canViewAllIncomes ? allIncomes : myIncomes).filter(isInSelectedPeriod).length +
+    (canViewAllExpenses ? allExpenses : myExpenses).filter(isInSelectedPeriod).length;
 
   // Объединяем доходы и расходы в одну таблицу
   const combinedEntries: CombinedEntry[] = [
@@ -447,7 +452,12 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
   const filtered = combinedEntries
     .filter(entry => !directorMode || (entry.type === 'EXPENSE' && entry.expenseScope === 'DIRECTOR'))
     .filter(entry => directorMode || !hideDirectorExpenses || entry.expenseScope !== 'DIRECTOR')
-    .filter(entry => effectiveScope !== 'all' || filterUser === 'all' || entry.userId === filterUser)
+    .filter(entry =>
+      effectiveScope !== 'all' ||
+      (entry.type === 'INCOME' ? !canViewAllIncomes : !canViewAllExpenses) ||
+      filterUser === 'all' ||
+      entry.userId === filterUser
+    )
     .filter(entry => {
       if (reportPreset === '1') return true;
       if (reportPreset === '2') return entry.type === 'EXPENSE' && (isPerDiem(entry) || Boolean(entry.hasReceipt));
@@ -1203,7 +1213,7 @@ export function ExpensesPage({ directorMode = false }: { directorMode?: boolean 
             <input type="checkbox" checked={hidePerDiem} onChange={(e) => setHidePerDiem(e.target.checked)} className="w-4 h-4 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500" />
             Скрыть суточные
           </label>
-          {canViewAll && !directorMode && (
+          {canViewDirectorExpenses && !directorMode && (
             <label className="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
               <input type="checkbox" checked={hideDirectorExpenses} onChange={(e) => setHideDirectorExpenses(e.target.checked)} className="w-4 h-4 text-indigo-600 border-slate-300 rounded focus:ring-indigo-500" />
               Скрыть учредителей
