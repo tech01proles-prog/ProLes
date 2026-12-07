@@ -83,6 +83,8 @@ export function PayrollPage() {
     subprojectId: '',
     ratePerHour: '',
     ratePerUnit: '',
+    commentFilter: '',
+    pieceUnit: 'ENTRY' as 'ENTRY' | 'DAY',
     description: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
     effectiveTo: '',
@@ -298,7 +300,7 @@ export function PayrollPage() {
     setEditingForUserId(targetUserId);
     setForm({
       type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
-      ratePerHour: '', ratePerUnit: '', description: '',
+      ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'ENTRY', description: '',
       effectiveFrom, effectiveTo: '', periodYear: year, periodMonth: month, renew: false,
     });
     setShowForm(true);
@@ -318,6 +320,13 @@ export function PayrollPage() {
       return;
     }
 
+    if (form.type === 'PIECE' && form.pieceUnit === 'DAY' &&
+        (!Number.isInteger(Number(form.amount)) || Number(form.amount) < 1)
+    ) {
+      addToast('Для сдельной оплаты за дни укажи минимальное целое количество рабочих дней', 'error');
+      return;
+    }
+
     setSaving(true);
     try {
       const payload = {
@@ -329,6 +338,8 @@ export function PayrollPage() {
         subprojectId: form.subprojectId || null,
         ratePerHour: form.ratePerHour ? parseFloat(form.ratePerHour) : null,
         ratePerUnit: form.ratePerUnit ? parseFloat(form.ratePerUnit) : null,
+        commentFilter: form.type === 'HOURLY' || form.type === 'PIECE' ? form.commentFilter.trim() : '',
+        pieceUnit: form.type === 'PIECE' ? form.pieceUnit : 'ENTRY',
         description: form.description,
         effectiveFrom: form.effectiveFrom,
         effectiveTo: form.effectiveTo || null,
@@ -352,7 +363,7 @@ export function PayrollPage() {
       const resetDate = `${form.periodYear}-${String(form.periodMonth).padStart(2, '0')}-01`;
       setForm({
         type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
-        ratePerHour: '', ratePerUnit: '', description: '',
+        ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'ENTRY', description: '',
         effectiveFrom: resetDate, effectiveTo: '', periodYear: form.periodYear,
         periodMonth: form.periodMonth, renew: false,
       });
@@ -387,6 +398,8 @@ export function PayrollPage() {
       subprojectId: component.subprojectId || '',
       ratePerHour: component.ratePerHour?.toString() || '',
       ratePerUnit: component.ratePerUnit?.toString() || '',
+      commentFilter: component.commentFilter || '',
+      pieceUnit: component.pieceUnit || 'ENTRY',
       description: component.description,
       effectiveFrom,
       effectiveTo,
@@ -575,14 +588,39 @@ export function PayrollPage() {
                         {form.type === 'PIECE' && (
                           <>
                             <div className="proles-input-group">
-                              <label>Ставка за единицу</label>
-                              <input type="number" step="0.01" placeholder="0.00" value={form.ratePerUnit} onChange={(e) => setForm({ ...form, ratePerUnit: e.target.value })} className="input" />
+                              <label>Единица измерения</label>
+                              <select
+                                value={form.pieceUnit}
+                                onChange={(e) => setForm({ ...form, pieceUnit: e.target.value as 'ENTRY' | 'DAY' })}
+                                className="input bg-white dark:bg-slate-900"
+                              >
+                                <option value="ENTRY">Запись рабочего времени</option>
+                                <option value="DAY">Рабочий день</option>
+                              </select>
                             </div>
                             <div className="proles-input-group">
-                              <label>Количество единиц</label>
-                              <input type="number" step="1" placeholder="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="input" />
+                              <label>Ставка за {form.pieceUnit === 'DAY' ? 'день' : 'единицу'}</label>
+                              <input type="number" step="0.01" placeholder="0.00" value={form.ratePerUnit} onChange={(e) => setForm({ ...form, ratePerUnit: e.target.value })} className="input" />
+                            </div>
+                            <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
+                              <label>{form.pieceUnit === 'DAY' ? 'Минимальное количество рабочих дней' : 'Количество единиц'}</label>
+                              <input type="number" min={form.pieceUnit === 'DAY' ? 1 : 0} step="1" placeholder="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="input" />
+                              {form.pieceUnit === 'DAY' && <p className="text-xs text-slate-500 mt-1">Оплата начислится, когда в табеле будут часы минимум за указанное количество разных дней. Часы внутри дня не влияют на количество дней.</p>}
                             </div>
                           </>
+                        )}
+                        {(form.type === 'HOURLY' || form.type === 'PIECE') && (
+                          <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
+                            <label>Фильтр по комментарию</label>
+                            <input
+                              type="text"
+                              placeholder="Например: дорога, монтаж, переезд"
+                              value={form.commentFilter}
+                              onChange={(e) => setForm({ ...form, commentFilter: e.target.value })}
+                              className="input"
+                            />
+                            <p className="text-xs text-slate-500 mt-1">Можно указать несколько слов через запятую. Достаточно совпадения с любым словом; поиск не зависит от регистра. Подходящие записи будут назначены этому компоненту раньше обычной ставки.</p>
+                          </div>
                         )}
                         <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
                           <label>Проект (опционально)</label>
@@ -763,7 +801,13 @@ export function PayrollPage() {
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">⏱ {formatMoney(c.ratePerHour)}/час</div>
                       )}
                       {c.ratePerUnit != null && c.ratePerUnit > 0 && (
-                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">🔨 {formatMoney(c.ratePerUnit)}/ед.</div>
+                        <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>
+                      )}
+                      {c.type === 'PIECE' && c.pieceUnit === 'DAY' && (
+                        <div className="text-xs text-orange-700 mt-1">Минимум: {c.amount} рабочих дней</div>
+                      )}
+                      {c.commentFilter && (
+                        <div className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">Фильтр: {c.commentFilter}</div>
                       )}
                       {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mt-1">Подпроект: {c.subprojectName}</div>}
                       {c.description && <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 truncate">{c.description}</div>}
@@ -949,7 +993,9 @@ export function PayrollPage() {
                               </div>
                               <div className={c.type === 'PIECE' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' ? `Требуемых единиц: ${c.amount}` : formatMoney(c.amount)}</div>
                               {c.ratePerHour != null && c.ratePerHour > 0 && <div className="text-xs text-slate-500">⏱ {formatMoney(c.ratePerHour)}/час</div>}
-                              {c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/ед.</div>}
+                              {c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
+                              {c.type === 'PIECE' && c.pieceUnit === 'DAY' && <div className="text-xs text-orange-700 mt-1">Минимум: {c.amount} рабочих дней</div>}
+                              {c.commentFilter && <div className="text-xs text-indigo-600 mt-1">Фильтр: {c.commentFilter}</div>}
                               {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 mt-1">Подпроект: {c.subprojectName}</div>}
                               {c.description && <div className="text-xs text-slate-600 mt-1 truncate">{c.description}</div>}
                               <div className="text-[10px] text-slate-400 mt-1">
@@ -1327,9 +1373,18 @@ function EmployeeHoursDetails({
               </div>
               <div className="mt-2 text-xs text-slate-700">
                 {isPiece
-                  ? `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
+                  ? line.unit === 'DAY'
+                    ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
+                    : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
                   : `${formatPayrollHours(line.hours)} × ${formatMoney(line.rate)}/ч`}
               </div>
+              {isPiece && line.unit === 'DAY' && line.requiredUnits > 0 && (
+                <div className={`mt-1 text-[10px] ${line.isCompleted ? 'text-emerald-700' : 'text-red-600'}`}>
+                  {line.isCompleted
+                    ? `Минимум дней выполнен: ${line.units.toLocaleString('ru-RU')} / ${line.requiredUnits}`
+                    : `Недостаточно дней: ${line.units.toLocaleString('ru-RU')} / ${line.requiredUnits}; начисление пока не выполнено`}
+                </div>
+              )}
               {isPiece && (
                 <div className="mt-1 text-[10px] text-slate-500">
                   {formatPayrollHours(line.hours)} отнесено к сдельной части и исключено из почасовой
