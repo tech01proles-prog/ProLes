@@ -63,6 +63,7 @@ export function PayrollPage() {
   const [employeeEntries, setEmployeeEntries] = useState<TimeEntryDto[]>([]);
   const [employeeHoursLoading, setEmployeeHoursLoading] = useState(false);
   const [employeeBalance, setEmployeeBalance] = useState<EmployeeBalance | null>(null);
+  const [resettingBalance, setResettingBalance] = useState(false);
   const [withholdingAmount, setWithholdingAmount] = useState('');
   const [repaymentAmount, setRepaymentAmount] = useState('');
   const [adjustmentComment, setAdjustmentComment] = useState('');
@@ -157,6 +158,23 @@ export function PayrollPage() {
       setEmployeeBalance(null);
     }
   }, []);
+
+  const handleResetEmployeeBalance = async () => {
+    if (!selectedEmployeeId || !employeeBalance || Math.abs(employeeBalance.balance) < 0.005) return;
+    if (!window.confirm(`Обнулить баланс удержаний сотрудника на сумму ${formatMoney(employeeBalance.balance)}? История операций сохранится.`)) return;
+
+    setResettingBalance(true);
+    try {
+      await api.post(`/payroll/balance/${selectedEmployeeId}/reset`);
+      await loadEmployeeBalance(selectedEmployeeId);
+      addToast('Баланс удержаний обнулён', 'success');
+    } catch (error) {
+      console.error('Failed to reset employee balance:', error);
+      addToast('Не удалось обнулить баланс удержаний', 'error');
+    } finally {
+      setResettingBalance(false);
+    }
+  };
 
   const handleCalculateEmployee = async () => {
     if (!selectedEmployeeId) return;
@@ -810,7 +828,13 @@ export function PayrollPage() {
                       {c.commentFilter && (
                         <div className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">Фильтр: {c.commentFilter}</div>
                       )}
-                      {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mt-1">Подпроект: {c.subprojectName}</div>}
+                      {(c.projectId || c.subprojectName) && (
+                        <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mt-1">
+                          {c.projectId ? `Проект: ${allProjects.find(project => project.id === c.projectId)?.name || 'Проект'}` : ''}
+                          {c.projectId && c.subprojectName ? ' · ' : ''}
+                          {c.subprojectName ? `Подпроект: ${c.subprojectName}` : ''}
+                        </div>
+                      )}
                       {c.description && <div className="text-xs text-slate-600 dark:text-slate-400 mt-1 truncate">{c.description}</div>}
                       <div className="text-[10px] text-slate-400 mt-2 pt-2 border-t border-slate-100 dark:border-slate-800">
                         {c.periodYear && c.periodMonth ? `${monthName(c.periodMonth)} ${c.periodYear}` : 'Старая непрерывная запись'} · С {formatDate(c.effectiveFrom)}{c.effectiveTo ? ` по ${formatDate(c.effectiveTo)}` : ''}
@@ -1000,7 +1024,13 @@ export function PayrollPage() {
                               {c.ratePerHour != null && c.ratePerHour > 0 && <div className="text-xs text-slate-500">⏱ {formatMoney(c.ratePerHour)}/час</div>}
                               {c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
                               {c.commentFilter && <div className="text-xs text-indigo-600 mt-1">Фильтр: {c.commentFilter}</div>}
-                              {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 mt-1">Подпроект: {c.subprojectName}</div>}
+                              {(c.projectId || c.subprojectName) && (
+                                <div className="text-xs font-semibold text-indigo-600 mt-1">
+                                  {c.projectId ? `Проект: ${allProjects.find(project => project.id === c.projectId)?.name || 'Проект'}` : ''}
+                                  {c.projectId && c.subprojectName ? ' · ' : ''}
+                                  {c.subprojectName ? `Подпроект: ${c.subprojectName}` : ''}
+                                </div>
+                              )}
                               {c.description && <div className="text-xs text-slate-600 mt-1 truncate">{c.description}</div>}
                               <div className="text-[10px] text-slate-400 mt-1">
                                 {c.periodYear && c.periodMonth ? `${monthName(c.periodMonth)} ${c.periodYear}` : 'Старая непрерывная запись'}
@@ -1013,9 +1043,19 @@ export function PayrollPage() {
                     )}
 
                     <div className="mt-4 grid grid-cols-1 lg:grid-cols-4 gap-3">
-                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                      <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 flex flex-col items-start">
                         <div className="text-xs font-bold uppercase text-amber-700">Баланс удержаний</div>
                         <div className="mt-1 text-2xl font-black text-amber-900">{formatMoney(employeeBalance?.balance || 0)}</div>
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => void handleResetEmployeeBalance()}
+                            disabled={resettingBalance || !employeeBalance || Math.abs(employeeBalance.balance) < 0.005}
+                            className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {resettingBalance ? 'Обнуление…' : 'Обнулить баланс'}
+                          </button>
+                        )}
                       </div>
                       <div className="proles-input-group">
                         <label>Удержать в баланс</label>
@@ -1038,7 +1078,7 @@ export function PayrollPage() {
                           {employeeBalance.transactions.map((tx) => (
                             <div key={tx.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
                               <div>
-                                <div className="font-semibold">{tx.transactionType === 'WITHHOLDING' ? 'Удержание' : 'Погашение'}</div>
+                                <div className="font-semibold">{tx.transactionType === 'WITHHOLDING' ? 'Удержание' : tx.transactionType === 'REPAYMENT' ? 'Погашение' : tx.transactionType === 'RESET' ? 'Обнуление баланса' : tx.transactionType === 'REVERSAL' ? 'Сторно операции' : tx.transactionType}</div>
                                 <div className="text-xs text-slate-500">{tx.comment || 'Без комментария'} · {formatDateTimeExact(tx.createdAt)}</div>
                               </div>
                               <div className={`font-black ${tx.amount >= 0 ? 'text-amber-700' : 'text-emerald-700'}`}>{tx.amount >= 0 ? '+' : ''}{formatMoney(tx.amount)}</div>
@@ -1067,13 +1107,23 @@ export function PayrollPage() {
                         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                           <div>
                             <div className="font-bold text-emerald-900">Расчёт за {monthName(exportPeriod.month)} {exportPeriod.year}</div>
-                            <div className="text-xs text-emerald-700 mt-1">
-                              Фикс {formatMoney(employeeBreakdown.fixed)} · Часы {formatMoney(employeeBreakdown.hourly)} · Сдельная {formatMoney(employeeBreakdown.piece)} · Бонус {formatMoney(employeeBreakdown.bonus)} · Штраф −{formatMoney(employeeBreakdown.penalty || 0)} · Удержано −{formatMoney(employeeBreakdown.withholding || 0)} · Погашено +{formatMoney(employeeBreakdown.withholdingRepayment || 0)}
+                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm font-semibold text-emerald-800">
+                              {[
+                                Math.abs(employeeBreakdown.fixed) > 0.005 ? `Фикс ${formatMoney(employeeBreakdown.fixed)}` : null,
+                                Math.abs(employeeBreakdown.hourly) > 0.005 ? `Часы ${formatMoney(employeeBreakdown.hourly)}` : null,
+                                Math.abs(employeeBreakdown.piece) > 0.005 ? `Сдельная ${formatMoney(employeeBreakdown.piece)}` : null,
+                                Math.abs(employeeBreakdown.bonus) > 0.005 ? `Бонус ${formatMoney(employeeBreakdown.bonus)}` : null,
+                                Math.abs(employeeBreakdown.penalty || 0) > 0.005 ? `Штраф −${formatMoney(employeeBreakdown.penalty)}` : null,
+                                Math.abs(employeeBreakdown.withholding || 0) > 0.005 ? `Удержано −${formatMoney(employeeBreakdown.withholding)}` : null,
+                                Math.abs(employeeBreakdown.withholdingRepayment || 0) > 0.005 ? `Погашено +${formatMoney(employeeBreakdown.withholdingRepayment)}` : null,
+                              ].filter((part): part is string => part !== null).map((part, index) => (
+                                <span key={part}>{index > 0 && <span className="mr-3 text-emerald-500">·</span>}{part}</span>
+                              ))}
                             </div>
                           </div>
                           <div className="text-right">
                             <div className="text-2xl font-black text-emerald-700">{formatMoney(employeeBreakdown.total)}</div>
-                            <div className="text-xs text-amber-700">Баланс: {formatMoney(employeeBreakdown.balance || 0)}</div>
+                            {Math.abs(employeeBreakdown.balance || 0) > 0.005 && <div className="text-sm font-semibold text-amber-800">Баланс: {formatMoney(employeeBreakdown.balance)}</div>}
                           </div>
                         </div>
                         </div>
@@ -1342,7 +1392,6 @@ function EmployeeHoursDetails({
   }, [entries, projects, componentBreakdown]);
 
   const totalHours = entries.reduce((sum, e) => sum + e.hours, 0);
-  const totalAllocated = componentBreakdown.reduce((sum, line) => sum + line.amount, 0);
 
   const scopeLabel = (scope: PayrollComponentBreakdownDto['scope']) => {
     if (scope === 'SUBPROJECT') return 'ставка подпроекта';
@@ -1353,42 +1402,42 @@ function EmployeeHoursDetails({
   const renderComponentLines = (lines: PayrollComponentBreakdownDto[]) => {
     if (!lines.length) return null;
     return (
-      <div className="mt-2 grid grid-cols-1 xl:grid-cols-2 gap-2">
+      <div className="mt-2 grid grid-cols-1 xl:grid-cols-2 gap-1.5">
         {lines.map(line => {
           const isPiece = line.type === 'PIECE';
           return (
             <div
               key={line.componentId + ':' + (line.subprojectId || 'no-subproject')}
-              className={`rounded-xl border px-3 py-2.5 ${isPiece ? 'border-orange-200 bg-orange-50/80' : 'border-indigo-200 bg-indigo-50/80'}`}
+              className={`rounded-lg border px-3 py-2 ${isPiece ? 'border-orange-200 bg-orange-50/80' : 'border-indigo-200 bg-indigo-50/80'}`}
             >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className={`text-xs font-bold ${isPiece ? 'text-orange-800' : 'text-indigo-800'}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+                  <span className={`text-xs font-bold ${isPiece ? 'text-orange-800' : 'text-indigo-800'}`}>
                     {isPiece ? '📦 Сдельная' : '🕒 Почасовая'}
-                  </div>
-                  <div className="mt-0.5 text-[10px] text-slate-500">{scopeLabel(line.scope)}</div>
+                  </span>
+                  <span className="text-[10px] text-slate-500">{scopeLabel(line.scope)}</span>
                 </div>
-                <div className={`shrink-0 text-sm font-black ${isPiece ? 'text-orange-900' : 'text-indigo-900'}`}>
+                <strong className={`shrink-0 text-sm font-black ${isPiece ? 'text-orange-900' : 'text-indigo-900'}`}>
                   {formatMoney(line.amount)}
-                </div>
+                </strong>
               </div>
-              <div className="mt-2 text-xs text-slate-700">
-                {isPiece
-                  ? line.unit === 'DAY'
-                    ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
-                    : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
-                  : `${formatPayrollHours(line.hours)} × ${formatMoney(line.rate)}/ч`}
+              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-700">
+                <span>
+                  {isPiece
+                    ? line.unit === 'DAY'
+                      ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
+                      : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
+                    : `${formatPayrollHours(line.hours)} × ${formatMoney(line.rate)}/ч`}
+                </span>
+                {isPiece && line.unit === 'DAY' && line.requiredUnits > 0 && (
+                  <span className={`font-semibold ${line.isCompleted ? 'text-emerald-700' : 'text-red-600'}`}>
+                    Дни: {line.completionUnits.toLocaleString('ru-RU')} / {line.requiredUnits}
+                  </span>
+                )}
               </div>
-              {isPiece && line.unit === 'DAY' && line.requiredUnits > 0 && (
-                <div className={`mt-1 text-[10px] ${line.isCompleted ? 'text-emerald-700' : 'text-red-600'}`}>
-                  {line.isCompleted
-                    ? `Минимум дней выполнен: ${line.completionUnits.toLocaleString('ru-RU')} / ${line.requiredUnits}`
-                    : `Недостаточно дней: ${line.completionUnits.toLocaleString('ru-RU')} / ${line.requiredUnits}; начисление пока не выполнено`}
-                </div>
-              )}
-              {isPiece && (
-                <div className="mt-1 text-[10px] text-slate-500">
-                  {formatPayrollHours(line.hours)} отнесено к сдельной части и исключено из почасовой
+              {isPiece && line.unit !== 'DAY' && (
+                <div className="mt-0.5 text-[10px] text-slate-500">
+                  {formatPayrollHours(line.hours)} учтено в сдельной части, без повторного начисления по часам
                 </div>
               )}
             </div>
@@ -1419,20 +1468,20 @@ function EmployeeHoursDetails({
       ) : projectRows.length === 0 ? (
         <div className="px-4 py-6 text-center text-sm text-slate-500">За выбранный период часов нет.</div>
       ) : (
-        <div className="space-y-3 p-3">
+        <div className="space-y-2 p-2">
           {projectRows.map(row => (
-            <section key={row.projectId} className="overflow-hidden rounded-xl border border-blue-100 bg-white p-3">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <section key={row.projectId} className="overflow-hidden rounded-xl border border-blue-100 bg-white px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="truncate font-semibold text-slate-900">📁 {row.projectName}</div>
-                  <div className="mt-1 text-xs text-slate-500">{row.days} раб. дн. • {row.entries.length} записей</div>
+                  <div className="truncate text-sm font-semibold text-slate-900">📁 {row.projectName}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">{row.days} раб. дн. • {row.entries.length} записей</div>
                 </div>
-                <div className="shrink-0 text-lg font-black text-blue-700">{formatPayrollHours(row.hours)}</div>
+                <div className="shrink-0 text-base font-black text-blue-700">{formatPayrollHours(row.hours)}</div>
               </div>
 
-              <div className="mt-3 space-y-2">
+              <div className="mt-2 space-y-1.5">
                 {row.subprojects.map(subproject => (
-                  <div key={subproject.id || 'no-subproject'} className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
+                  <div key={subproject.id || 'no-subproject'} className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0 text-sm font-semibold text-slate-800">
                         {subproject.id ? '↳ ' : '· '}{subproject.name}
@@ -1448,18 +1497,9 @@ function EmployeeHoursDetails({
         </div>
       )}
 
-      {!loading && projectRows.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-blue-100 px-4 py-3 text-xs">
-          <span className="text-slate-500">
-            {!calculated
-              ? 'Рассчитайте зарплату, чтобы увидеть фактическое распределение часов и сдельных единиц.'
-              : componentBreakdown.length
-                ? 'В карточках показаны только фактически применённые компоненты по каждому подпроекту.'
-                : 'Для рабочих записей за этот период не найдено применимых сдельных или почасовых компонентов.'}
-          </span>
-          {componentBreakdown.length > 0 && (
-            <strong className="text-slate-700">Начислено по рабочему времени: {formatMoney(totalAllocated)}</strong>
-          )}
+      {!loading && projectRows.length > 0 && !calculated && (
+        <div className="border-t border-blue-100 px-4 py-2.5 text-xs text-slate-500">
+          Рассчитайте зарплату, чтобы увидеть фактическое распределение часов и сдельных единиц.
         </div>
       )}
     </div>
