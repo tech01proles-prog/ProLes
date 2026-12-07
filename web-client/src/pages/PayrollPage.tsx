@@ -1385,8 +1385,8 @@ function EmployeeHoursDetails({
               {isPiece && line.unit === 'DAY' && line.requiredUnits > 0 && (
                 <div className={`mt-1 text-[10px] ${line.isCompleted ? 'text-emerald-700' : 'text-red-600'}`}>
                   {line.isCompleted
-                    ? `Минимум дней выполнен: ${line.units.toLocaleString('ru-RU')} / ${line.requiredUnits}`
-                    : `Недостаточно дней: ${line.units.toLocaleString('ru-RU')} / ${line.requiredUnits}; начисление пока не выполнено`}
+                    ? `Минимум дней выполнен: ${line.completionUnits.toLocaleString('ru-RU')} / ${line.requiredUnits}`
+                    : `Недостаточно дней: ${line.completionUnits.toLocaleString('ru-RU')} / ${line.requiredUnits}; начисление пока не выполнено`}
                 </div>
               )}
               {isPiece && (
