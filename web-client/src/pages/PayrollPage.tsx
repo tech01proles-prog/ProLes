@@ -796,15 +796,16 @@ export function PayrollPage() {
                           )}
                         </div>
                       </div>
-                      <div className={c.type === 'PIECE' ? "text-sm font-semibold text-slate-900 dark:text-slate-100" : "text-2xl font-bold text-slate-900 dark:text-slate-100"}>{c.type === 'PIECE' ? `Требуемых единиц: ${c.amount}` : formatMoney(c.amount)}</div>
+                      <div className={c.type === 'PIECE' ? "text-sm font-semibold text-slate-900 dark:text-slate-100" : "text-2xl font-bold text-slate-900 dark:text-slate-100"}>{c.type === 'PIECE'
+                        ? c.pieceUnit === 'DAY'
+                          ? `Минимум рабочих дней: ${c.amount}`
+                          : `Требуемых единиц: ${c.amount}`
+                        : formatMoney(c.amount)}</div>
                       {c.ratePerHour != null && c.ratePerHour > 0 && (
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">⏱ {formatMoney(c.ratePerHour)}/час</div>
                       )}
                       {c.ratePerUnit != null && c.ratePerUnit > 0 && (
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>
-                      )}
-                      {c.type === 'PIECE' && c.pieceUnit === 'DAY' && (
-                        <div className="text-xs text-orange-700 mt-1">Минимум: {c.amount} рабочих дней</div>
                       )}
                       {c.commentFilter && (
                         <div className="text-xs text-indigo-600 dark:text-indigo-400 mt-1">Фильтр: {c.commentFilter}</div>
@@ -991,10 +992,13 @@ export function PayrollPage() {
                                   {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
                                 </div>
                               </div>
-                              <div className={c.type === 'PIECE' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' ? `Требуемых единиц: ${c.amount}` : formatMoney(c.amount)}</div>
+                              <div className={c.type === 'PIECE' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE'
+                        ? c.pieceUnit === 'DAY'
+                          ? `Минимум рабочих дней: ${c.amount}`
+                          : `Требуемых единиц: ${c.amount}`
+                        : formatMoney(c.amount)}</div>
                               {c.ratePerHour != null && c.ratePerHour > 0 && <div className="text-xs text-slate-500">⏱ {formatMoney(c.ratePerHour)}/час</div>}
                               {c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
-                              {c.type === 'PIECE' && c.pieceUnit === 'DAY' && <div className="text-xs text-orange-700 mt-1">Минимум: {c.amount} рабочих дней</div>}
                               {c.commentFilter && <div className="text-xs text-indigo-600 mt-1">Фильтр: {c.commentFilter}</div>}
                               {c.subprojectName && <div className="text-xs font-semibold text-indigo-600 mt-1">Подпроект: {c.subprojectName}</div>}
                               {c.description && <div className="text-xs text-slate-600 mt-1 truncate">{c.description}</div>}
