@@ -238,24 +238,39 @@ fun Application.module() {
         exec("CREATE INDEX IF NOT EXISTS payroll_calculation_history_created_idx ON payroll_calculation_history(created_at DESC)")
         exec("CREATE INDEX IF NOT EXISTS payroll_calculation_history_record_idx ON payroll_calculation_history(salary_record_id)")
 
-        // Bring existing payroll records into the list without inventing who calculated them.
+        // Backfill legacy records exactly once, so deleting a history entry stays permanent.
         exec("""
-            INSERT INTO payroll_calculation_history (
-                id, salary_record_id, employee_id, employee_name,
-                calculated_by_id, calculated_by_name,
-                period_year, period_month, total_amount, created_at
+            CREATE TABLE IF NOT EXISTS application_migrations (
+                key VARCHAR(150) PRIMARY KEY,
+                applied_at BIGINT NOT NULL
             )
-            SELECT
-                gen_random_uuid(), sr.id, sr.user_id, u.name,
-                NULL, 'Неизвестно (старый расчёт)',
-                sr.period_year, sr.period_month, sr.total_amount, sr.calculated_at
-            FROM salary_records sr
-            INNER JOIN users u ON u.id = sr.user_id
-            WHERE NOT EXISTS (
-                SELECT 1
-                FROM payroll_calculation_history h
-                WHERE h.salary_record_id = sr.id
-            )
+        """.trimIndent())
+        exec("""
+            DO $
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM application_migrations
+                    WHERE key = '2026-12-payroll-calculation-history-backfill'
+                ) THEN
+                    INSERT INTO payroll_calculation_history (
+                        id, salary_record_id, employee_id, employee_name,
+                        calculated_by_id, calculated_by_name,
+                        period_year, period_month, total_amount, created_at
+                    )
+                    SELECT
+                        gen_random_uuid(), sr.id, sr.user_id, u.name,
+                        NULL, 'Неизвестно (старый расчёт)',
+                        sr.period_year, sr.period_month, sr.total_amount, sr.calculated_at
+                    FROM salary_records sr
+                    INNER JOIN users u ON u.id = sr.user_id;
+
+                    INSERT INTO application_migrations (key, applied_at)
+                    VALUES (
+                        '2026-12-payroll-calculation-history-backfill',
+                        (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT
+                    );
+                END IF;
+            END $;
         """.trimIndent())
 
         // 🔥 Инициализируем дефолтные роли
