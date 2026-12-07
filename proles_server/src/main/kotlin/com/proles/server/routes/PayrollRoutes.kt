@@ -888,23 +888,23 @@ internal fun Route.payrollRoutes() {
                     .selectAll()
                     .orderBy(SalaryRecordsTable.periodYear to SortOrder.DESC, SalaryRecordsTable.periodMonth to SortOrder.DESC)
                     .map { row ->
-                        mapOf(
-                            "id" to row[SalaryRecordsTable.id].value.toString(),
-                            "userId" to row[SalaryRecordsTable.userId].value.toString(),
-                            "userName" to row[UsersTable.name],
-                            "year" to row[SalaryRecordsTable.periodYear],
-                            "month" to row[SalaryRecordsTable.periodMonth],
-                            "fixed" to row[SalaryRecordsTable.fixedAmount],
-                            "piece" to row[SalaryRecordsTable.pieceAmount],
-                            "hourly" to row[SalaryRecordsTable.hourlyAmount],
-                            "bonus" to row[SalaryRecordsTable.bonusAmount],
-                            "penalty" to row[SalaryRecordsTable.penaltyAmount],
-                            "withholding" to row[SalaryRecordsTable.withholdingAmount],
-                            "withholdingRepayment" to row[SalaryRecordsTable.withholdingRepaymentAmount],
-                            "gross" to row[SalaryRecordsTable.grossAmount],
-                            "total" to row[SalaryRecordsTable.totalAmount],
-                            "taxInclusiveCost" to row[SalaryRecordsTable.taxInclusiveCost],
-                            "status" to row[SalaryRecordsTable.status]
+                        PayrollRecordDto(
+                            id = row[SalaryRecordsTable.id].value.toString(),
+                            userId = row[SalaryRecordsTable.userId].value.toString(),
+                            userName = row[UsersTable.name],
+                            year = row[SalaryRecordsTable.periodYear],
+                            month = row[SalaryRecordsTable.periodMonth],
+                            fixed = row[SalaryRecordsTable.fixedAmount],
+                            piece = row[SalaryRecordsTable.pieceAmount],
+                            hourly = row[SalaryRecordsTable.hourlyAmount],
+                            bonus = row[SalaryRecordsTable.bonusAmount],
+                            penalty = row[SalaryRecordsTable.penaltyAmount],
+                            withholding = row[SalaryRecordsTable.withholdingAmount],
+                            withholdingRepayment = row[SalaryRecordsTable.withholdingRepaymentAmount],
+                            gross = row[SalaryRecordsTable.grossAmount],
+                            total = row[SalaryRecordsTable.totalAmount],
+                            taxInclusiveCost = row[SalaryRecordsTable.taxInclusiveCost],
+                            status = row[SalaryRecordsTable.status]
                         )
                     }
             }
@@ -918,17 +918,17 @@ internal fun Route.payrollRoutes() {
                 PayrollCalculationHistoryTable.selectAll()
                     .orderBy(PayrollCalculationHistoryTable.createdAt to SortOrder.DESC)
                     .map { row ->
-                        mapOf(
-                            "id" to row[PayrollCalculationHistoryTable.id].value.toString(),
-                            "salaryRecordId" to row[PayrollCalculationHistoryTable.salaryRecordId].toString(),
-                            "employeeId" to row[PayrollCalculationHistoryTable.employeeId].toString(),
-                            "employeeName" to row[PayrollCalculationHistoryTable.employeeName],
-                            "calculatedById" to row[PayrollCalculationHistoryTable.calculatedById]?.toString(),
-                            "calculatedByName" to row[PayrollCalculationHistoryTable.calculatedByName],
-                            "year" to row[PayrollCalculationHistoryTable.periodYear],
-                            "month" to row[PayrollCalculationHistoryTable.periodMonth],
-                            "total" to row[PayrollCalculationHistoryTable.totalAmount],
-                            "createdAt" to row[PayrollCalculationHistoryTable.createdAt]
+                        PayrollCalculationHistoryDto(
+                            id = row[PayrollCalculationHistoryTable.id].value.toString(),
+                            salaryRecordId = row[PayrollCalculationHistoryTable.salaryRecordId].toString(),
+                            employeeId = row[PayrollCalculationHistoryTable.employeeId].toString(),
+                            employeeName = row[PayrollCalculationHistoryTable.employeeName],
+                            calculatedById = row[PayrollCalculationHistoryTable.calculatedById]?.toString(),
+                            calculatedByName = row[PayrollCalculationHistoryTable.calculatedByName],
+                            year = row[PayrollCalculationHistoryTable.periodYear],
+                            month = row[PayrollCalculationHistoryTable.periodMonth],
+                            total = row[PayrollCalculationHistoryTable.totalAmount],
+                            createdAt = row[PayrollCalculationHistoryTable.createdAt]
                         )
                     }
             }
