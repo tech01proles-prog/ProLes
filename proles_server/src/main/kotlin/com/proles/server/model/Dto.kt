@@ -515,6 +515,40 @@ data class PayrollProjectGroupDto(
 )
 
 @Serializable
+data class PayrollRecordDto(
+    val id: String,
+    val userId: String,
+    val userName: String,
+    val year: Int,
+    val month: Int,
+    val fixed: Double,
+    val piece: Double,
+    val hourly: Double,
+    val bonus: Double,
+    val penalty: Double,
+    val withholding: Double,
+    val withholdingRepayment: Double,
+    val gross: Double,
+    val total: Double,
+    val taxInclusiveCost: Double,
+    val status: String
+)
+
+@Serializable
+data class PayrollCalculationHistoryDto(
+    val id: String,
+    val salaryRecordId: String,
+    val employeeId: String,
+    val employeeName: String,
+    val calculatedById: String?,
+    val calculatedByName: String,
+    val year: Int,
+    val month: Int,
+    val total: Double,
+    val createdAt: Long
+)
+
+@Serializable
 data class PayrollAdjustmentRequest(
     val penaltyAmount: Double = 0.0,
     val withholdingAmount: Double = 0.0,
