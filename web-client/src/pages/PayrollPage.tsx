@@ -954,8 +954,13 @@ export function PayrollPage() {
                       Утвердить
                     </button>
                   )}
-                  {can('payroll', 'edit') && selectedSalaryRecord && selectedSalaryRecord.status !== 'paid' && (
-                    <button onClick={() => handleUpdateStatus(selectedSalaryRecord.id, 'paid')} className="px-5 py-2.5 rounded-lg text-sm font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-sm whitespace-nowrap">
+                  {can('payroll', 'edit') && selectedSalaryRecord?.status !== 'paid' && (
+                    <button
+                      disabled={!selectedSalaryRecord || !selectedEmployeeId}
+                      onClick={() => selectedSalaryRecord && void handleUpdateStatus(selectedSalaryRecord.id, 'paid')}
+                      title={!selectedSalaryRecord ? 'Сначала рассчитайте зарплату за выбранный месяц' : 'Отметить зарплату как выплаченную'}
+                      className="px-5 py-2.5 rounded-lg text-sm font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-sm whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-amber-500"
+                    >
                       💸 Выплатить
                     </button>
                   )}
