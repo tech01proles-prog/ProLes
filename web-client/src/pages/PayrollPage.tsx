@@ -1185,6 +1185,15 @@ export function PayrollPage() {
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
                 <table className="w-full min-w-[760px] text-sm">
+                  <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                    <tr>
+                      <th className="px-4 py-3 text-left">Кто</th>
+                      <th className="px-4 py-3 text-left">Кому</th>
+                      <th className="px-4 py-3 text-left">Период</th>
+                      <th className="px-4 py-3 text-right">Сумма</th>
+                      <th className="px-4 py-3 text-left">Дата и время расчёта</th>
+                    </tr>
+                  </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {[...calculationHistory]
                       .sort((a, b) => b.createdAt - a.createdAt)
