@@ -358,6 +358,8 @@ data class SalaryComponentDto(
     val periodMonth: Int? = null,
     val sourceComponentId: String? = null,
     val renew: Boolean = false,
+    val commentFilter: String = "",
+    val pieceUnit: String = "ENTRY",
     val isActive: Boolean = true
 )
 
@@ -486,7 +488,10 @@ data class PayrollComponentBreakdownDto(
     val hours: Double = 0.0,
     val units: Double = 0.0,
     val rate: Double = 0.0,
-    val amount: Double = 0.0
+    val amount: Double = 0.0,
+    val unit: String = "ENTRY",
+    val requiredUnits: Double = 0.0,
+    val isCompleted: Boolean = true
 )
 
 @Serializable
