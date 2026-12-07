@@ -51,6 +51,7 @@ object SalaryCalculator {
         var hours: Double = 0.0,
         var units: Double = 0.0,
         var amount: Double = 0.0,
+        var completionUnits: Double = 0.0,
         var isCompleted: Boolean = true
     )
 
@@ -339,7 +340,10 @@ object SalaryCalculator {
                         } else {
                             line.units
                         }
+                        line.completionUnits = countedDays
                         line.isCompleted = countedDays >= line.requiredUnits
+                    } else {
+                        line.completionUnits = line.units
                     }
                     line.amount = if (line.isCompleted) line.units * line.rate else 0.0
                 }
@@ -364,6 +368,7 @@ object SalaryCalculator {
                         amount = line.amount,
                         unit = line.unit,
                         requiredUnits = line.requiredUnits,
+                        completionUnits = line.completionUnits,
                         isCompleted = line.isCompleted
                     )
                 }
