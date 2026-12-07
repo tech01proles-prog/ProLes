@@ -351,6 +351,8 @@ object SalaryComponentsTable : UUIDTable("salary_components") {
     val ratePerHour = double("rate_per_hour").nullable()
     val ratePerUnit = double("rate_per_unit").nullable()
     val description = text("description").default("")
+    val commentFilter = text("comment_filter").default("")
+    val pieceUnit = varchar("piece_unit", 16).default("ENTRY")
     val effectiveFrom = date("effective_from")
     val effectiveTo = date("effective_to").nullable()
     // Null period denotes a legacy component whose original date range remains continuous.
