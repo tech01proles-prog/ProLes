@@ -949,11 +949,6 @@ export function PayrollPage() {
                       {calculating ? '⏳ Расчёт...' : '🧮 Рассчитать зарплату'}
                     </button>
                   )}
-                  {can('payroll', 'edit') && selectedSalaryRecord?.status === 'draft' && (
-                    <button onClick={() => handleUpdateStatus(selectedSalaryRecord.id, 'approved')} className="px-4 py-2.5 rounded-lg text-sm font-semibold bg-blue-100 text-blue-800 hover:bg-blue-200 whitespace-nowrap">
-                      Утвердить
-                    </button>
-                  )}
                   {can('payroll', 'edit') && selectedSalaryRecord?.status !== 'paid' && (
                     <button
                       disabled={!selectedSalaryRecord || !selectedEmployeeId}
@@ -1188,56 +1183,44 @@ export function PayrollPage() {
                 Расчётов пока нет. После выполнения расчёта записи появятся здесь.
               </div>
             ) : (
-              <div className="space-y-2">
-                {(() => {
-                  const seenSalaryRecords = new Set<string>();
-                  return calculationHistory.map((entry) => {
-                    const isLatestForRecord = !seenSalaryRecords.has(entry.salaryRecordId);
-                    seenSalaryRecords.add(entry.salaryRecordId);
-                    const currentRecord = allRecords.find((record) => record.id === entry.salaryRecordId);
-
-                    return (
-                      <div key={entry.id} className="card p-4 flex flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-semibold text-slate-900">
-                            <span>{entry.calculatedByName}</span>
-                            <span className="text-slate-500 font-normal"> рассчитал(а) зарплату для </span>
-                            <span>{entry.employeeName}</span>
-                          </div>
-                          <div className="text-xs text-slate-500 mt-1">
-                            {monthName(entry.month)} {entry.year} · {formatDateTimeExact(entry.createdAt)}
-                          </div>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-bold text-emerald-700 tabular-nums">{formatMoney(entry.total)}</span>
-                          {isLatestForRecord && currentRecord?.status === 'draft' && can('payroll', 'edit') && (
-                            <button
-                              onClick={() => handleUpdateStatus(currentRecord.id, 'approved')}
-                              className="px-3 py-1.5 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
-                            >
-                              Утвердить
-                            </button>
-                          )}
-                          {isLatestForRecord && currentRecord?.status === 'approved' && (
-                            <span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-700 font-semibold">✓ Утверждено</span>
-                          )}
-                          {isLatestForRecord && currentRecord?.status === 'paid' && (
-                            <span className="px-2 py-1 text-xs rounded-full bg-green-100 text-green-700 font-semibold">✓ Выплачено</span>
-                          )}
-                          {isSuperAdmin && (
-                            <button
-                              onClick={() => void handleDeleteCalculationHistory(entry.id)}
-                              className="px-2 py-1.5 text-xs rounded-lg text-red-600 hover:bg-red-50"
-                              title="Удалить только запись из истории"
-                            >
-                              🗑 Удалить
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  });
-                })()}
+              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
+                <table className="w-full min-w-[760px] text-sm">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {[...calculationHistory]
+                      .sort((a, b) => b.createdAt - a.createdAt)
+                      .map((entry) => (
+                        <tr key={entry.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
+                            {entry.calculatedByName}
+                          </td>
+                          <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
+                            {entry.employeeName}
+                          </td>
+                          <td className="px-4 py-3 whitespace-nowrap text-slate-600 dark:text-slate-400">
+                            {monthName(entry.month)} {entry.year}
+                          </td>
+                          <td className="px-4 py-3 text-right font-bold text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                            {formatMoney(entry.total)}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                            <div className="flex items-center justify-between gap-3">
+                              <span>{formatDateTimeExact(entry.createdAt)}</span>
+                              {isSuperAdmin && (
+                                <button
+                                  onClick={() => void handleDeleteCalculationHistory(entry.id)}
+                                  className="text-red-600 hover:text-red-700 dark:text-red-400"
+                                  title="Удалить только запись из истории"
+                                  aria-label="Удалить запись из истории"
+                                >
+                                  🗑
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
