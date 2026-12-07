@@ -276,6 +276,7 @@ export interface PayrollComponentBreakdownDto {
   amount: number;
   unit: 'ENTRY' | 'DAY' | 'HOUR';
   requiredUnits: number;
+  completionUnits: number;
   isCompleted: boolean;
 }
 
