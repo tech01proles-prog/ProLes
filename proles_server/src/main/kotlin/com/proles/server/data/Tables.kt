@@ -392,6 +392,22 @@ object SalaryRecordsTable : UUIDTable("salary_records") {
     }
 }
 
+/**
+ * Append-only audit trail: one row for every successful salary calculation.
+ * Names are stored as snapshots so history remains readable if a user is renamed.
+ */
+object PayrollCalculationHistoryTable : UUIDTable("payroll_calculation_history") {
+    val salaryRecordId = uuid("salary_record_id").index()
+    val employeeId = uuid("employee_id").index()
+    val employeeName = varchar("employee_name", 150)
+    val calculatedById = uuid("calculated_by_id").nullable()
+    val calculatedByName = varchar("calculated_by_name", 150)
+    val periodYear = integer("period_year")
+    val periodMonth = integer("period_month")
+    val totalAmount = double("total_amount")
+    val createdAt = long("created_at").index()
+}
+
 
 // ─────────────────────────────────────────────────────────────
 // 🎫 TICKETS: Билеты на поездки/перелёты

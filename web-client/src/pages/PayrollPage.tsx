@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../api/client';
 import type {
   SalaryComponentDto, SalaryBreakdownResponse, PayrollComponentBreakdownDto, SalaryRecordDto,
-  PayrollExportResponse, UserDto, ProjectDto, TimeEntryDto, SubprojectDto
+  PayrollCalculationHistoryDto, PayrollExportResponse, UserDto, ProjectDto, TimeEntryDto, SubprojectDto
 } from '../types';
 import { generateUUID, formatDate, formatDateTimeExact, formatMoney, monthName } from '../lib/utils';
 import { exportPayrollToExcel, exportPayrollToPdf, exportMySalaryToExcel, exportMySalaryToPdf } from '../lib/export';
@@ -53,6 +53,7 @@ export function PayrollPage() {
 
   // Админ данные
   const [allRecords, setAllRecords] = useState<SalaryRecordDto[]>([]);
+  const [calculationHistory, setCalculationHistory] = useState<PayrollCalculationHistoryDto[]>([]);
   const [exportData, setExportData] = useState<PayrollExportResponse | null>(null);
   const [allUsers, setAllUsers] = useState<UserDto[]>([]);
   const [allProjects, setAllProjects] = useState<ProjectDto[]>([]);
@@ -98,6 +99,7 @@ export function PayrollPage() {
   const { addToast } = useToast();
   const canViewEmployees = can('employees', 'view');
   const canManageEmployeePayroll = can('payroll', 'view') && (can('payroll', 'create') || can('payroll', 'edit') || can('payroll', 'delete'));
+  const isSuperAdmin = user?.role?.trim().toLowerCase() === 'superadmin';
 
   const loadEmployeeHours = useCallback(async (employeeId: string) => {
     if (!employeeId) {
@@ -221,11 +223,12 @@ export function PayrollPage() {
     if (!canManageEmployeePayroll) return;
     setLoading(true);
     try {
-      const [usersRes, projRes, recRes, payrollUsersRes] = await Promise.allSettled([
+      const [usersRes, projRes, recRes, payrollUsersRes, historyRes] = await Promise.allSettled([
         canViewEmployees ? api.get<UserDto[]>('/users') : Promise.resolve({ data: [] }),
         api.get<ProjectDto[]>('/projects'),
         api.get<SalaryRecordDto[]>('/payroll/records'),
         canManageEmployeePayroll ? api.get<UserDto[]>('/payroll/users') : Promise.resolve({ data: [] }),
+        api.get<PayrollCalculationHistoryDto[]>('/payroll/calculation-history'),
       ]);
       setAllUsers(
         usersRes.status === 'fulfilled' && usersRes.value.data.length > 0
@@ -234,6 +237,7 @@ export function PayrollPage() {
       );
       setAllProjects(projRes.status === 'fulfilled' ? projRes.value.data : []);
       setAllRecords(recRes.status === 'fulfilled' ? recRes.value.data : []);
+      setCalculationHistory(historyRes.status === 'fulfilled' ? historyRes.value.data : []);
     } catch (err) {
       console.error(err);
     } finally {
@@ -428,6 +432,24 @@ export function PayrollPage() {
         : 'Все компоненты прошлого месяца уже перенесены или продлеваются автоматически', 'success');
     } catch (err) {
       addToast('Не удалось дополнить компоненты прошлого месяца', 'error');
+    }
+  };
+
+  const selectedSalaryRecord = allRecords.find((record) =>
+    record.userId === selectedEmployeeId &&
+    record.year === exportPeriod.year &&
+    record.month === exportPeriod.month
+  );
+
+  const handleDeleteCalculationHistory = async (historyId: string) => {
+    if (!window.confirm('Удалить только запись из истории расчётов? Сама зарплата и статус выплаты не изменятся.')) return;
+    try {
+      await api.delete(`/payroll/calculation-history/${historyId}`);
+      setCalculationHistory((current) => current.filter((entry) => entry.id !== historyId));
+      addToast('Запись удалена из истории расчётов', 'success');
+    } catch (error) {
+      console.error('Failed to delete payroll calculation history:', error);
+      addToast('Не удалось удалить запись из истории расчётов', 'error');
     }
   };
 
@@ -834,8 +856,8 @@ export function PayrollPage() {
                   <h3 className="font-bold text-slate-900 dark:text-slate-100">👤 Зарплата сотрудника</h3>
                   <p className="text-xs text-slate-500 mt-1">Выберите сотрудника, настройте компоненты и сразу рассчитайте итоговую зарплату за месяц.</p>
                 </div>
-                <div className="flex flex-col lg:flex-row gap-3 items-stretch lg:items-end">
-                  <div className="space-y-1.5 flex-1">
+                <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_10rem_7rem] gap-3 items-end">
+                  <div className="space-y-1.5 min-w-0">
                     <label className="text-xs font-medium text-slate-600">Сотрудник</label>
                     <select
                       value={selectedEmployeeId}
@@ -848,7 +870,7 @@ export function PayrollPage() {
                         setAdjustmentComment('');
                         void Promise.all([loadEmployeeHours(employeeId), loadEmployeeBalance(employeeId)]);
                       }}
-                      className="input w-full bg-white dark:bg-slate-900"
+                      className="input w-full min-w-0 max-w-full bg-white dark:bg-slate-900"
                     >
                       <option value="">Выберите сотрудника...</option>
                       {allUsers.map(u => <option key={u.id} value={u.id}>{u.name || `${u.lastName} ${u.firstName}`}{u.position ? ` — ${u.position}` : ''}</option>)}
@@ -856,14 +878,17 @@ export function PayrollPage() {
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-600">Месяц расчёта</label>
-                    <select value={exportPeriod.month} onChange={(e) => setExportPeriod({ ...exportPeriod, month: parseInt(e.target.value) })} className="input w-40 bg-white dark:bg-slate-900">
+                    <select value={exportPeriod.month} onChange={(e) => setExportPeriod({ ...exportPeriod, month: parseInt(e.target.value) })} className="input w-full bg-white dark:bg-slate-900">
                       {Array.from({ length: 12 }, (_, i) => i + 1).map(m => <option key={m} value={m}>{monthName(m)}</option>)}
                     </select>
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-600">Год</label>
-                    <input type="number" value={exportPeriod.year} onChange={(e) => setExportPeriod({ ...exportPeriod, year: parseInt(e.target.value) })} className="input w-28" />
+                    <input type="number" value={exportPeriod.year} onChange={(e) => setExportPeriod({ ...exportPeriod, year: parseInt(e.target.value) })} className="input w-full" />
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
                   {can('payroll', 'create') && (
                     <>
                       <button disabled={!selectedEmployeeId} onClick={() => openNewComponent(selectedEmployeeId, exportPeriod.year, exportPeriod.month)} className="btn-primary px-4 py-2.5 whitespace-nowrap disabled:opacity-50">
@@ -878,6 +903,21 @@ export function PayrollPage() {
                     <button disabled={!selectedEmployeeId || calculating} onClick={handleCalculateEmployee} className="btn-primary px-5 py-2.5 whitespace-nowrap disabled:opacity-50 bg-emerald-600 hover:bg-emerald-700">
                       {calculating ? '⏳ Расчёт...' : '🧮 Рассчитать зарплату'}
                     </button>
+                  )}
+                  {can('payroll', 'edit') && selectedSalaryRecord?.status === 'draft' && (
+                    <button onClick={() => handleUpdateStatus(selectedSalaryRecord.id, 'approved')} className="px-4 py-2.5 rounded-lg text-sm font-semibold bg-blue-100 text-blue-800 hover:bg-blue-200 whitespace-nowrap">
+                      Утвердить
+                    </button>
+                  )}
+                  {can('payroll', 'edit') && selectedSalaryRecord && selectedSalaryRecord.status !== 'paid' && (
+                    <button onClick={() => handleUpdateStatus(selectedSalaryRecord.id, 'paid')} className="px-5 py-2.5 rounded-lg text-sm font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-sm whitespace-nowrap">
+                      💸 Выплатить
+                    </button>
+                  )}
+                  {selectedSalaryRecord?.status === 'paid' && (
+                    <span className="px-3 py-2.5 rounded-lg text-sm font-semibold bg-green-100 text-green-700 whitespace-nowrap">
+                      ✓ Уже выплачено
+                    </span>
                   )}
                 </div>
 
@@ -1084,40 +1124,67 @@ export function PayrollPage() {
           )}
 
           <div>
-            <h3 className="text-sm font-bold text-slate-900 mb-3">📜 Все расчёты</h3>
-            <div className="space-y-2">
-              {allRecords.map(r => (
-                <div key={r.id} className="card p-4 flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-slate-900">{r.userName}</div>
-                    <div className="text-xs text-slate-500">{monthName(r.month)} {r.year} • Итого: <span className="font-bold text-emerald-700">{formatMoney(r.total)}</span></div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {can('payroll', 'edit') && r.status === 'draft' && (
-                      <button
-                        onClick={() => handleUpdateStatus(r.id, 'approved')}
-                        className="px-2 py-1 text-xs rounded bg-blue-50 text-blue-700 hover:bg-blue-100"
-                      >
-                        Утвердить
-                      </button>
-                    )}
-                    {can('payroll', 'edit') && r.status !== 'paid' && (
-                      <button
-                        onClick={() => handleUpdateStatus(r.id, 'paid')}
-                        className="px-2 py-1 text-xs rounded bg-green-50 text-green-700 hover:bg-green-100"
-                      >
-                        Выплатить
-                      </button>
-                    )}
-                    {r.status === 'paid' && (
-                      <span className="px-2 py-1 text-xs rounded bg-green-100 text-green-700 font-semibold">
-                        ✓ Выплачено
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-end justify-between gap-2 mb-3">
+              <h3 className="text-sm font-bold text-slate-900">📜 Все расчёты</h3>
+              <span className="text-xs text-slate-500">История каждого расчёта и перерасчёта</span>
             </div>
+            {calculationHistory.length === 0 ? (
+              <div className="card p-6 text-center text-sm text-slate-400">
+                Расчётов пока нет. После выполнения расчёта записи появятся здесь.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {(() => {
+                  const seenSalaryRecords = new Set<string>();
+                  return calculationHistory.map((entry) => {
+                    const isLatestForRecord = !seenSalaryRecords.has(entry.salaryRecordId);
+                    seenSalaryRecords.add(entry.salaryRecordId);
+                    const currentRecord = allRecords.find((record) => record.id === entry.salaryRecordId);
+
+                    return (
+                      <div key={entry.id} className="card p-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900">
+                            <span>{entry.calculatedByName}</span>
+                            <span className="text-slate-500 font-normal"> рассчитал(а) зарплату для </span>
+                            <span>{entry.employeeName}</span>
+                          </div>
+                          <div className="text-xs text-slate-500 mt-1">
+                            {monthName(entry.month)} {entry.year} · {formatDateTimeExact(entry.createdAt)}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-emerald-700 tabular-nums">{formatMoney(entry.total)}</span>
+                          {isLatestForRecord && currentRecord?.status === 'draft' && can('payroll', 'edit') && (
+                            <button
+                              onClick={() => handleUpdateStatus(currentRecord.id, 'approved')}
+                              className="px-3 py-1.5 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100"
+                            >
+                              Утвердить
+                            </button>
+                          )}
+                          {isLatestForRecord && currentRecord?.status === 'approved' && (
+                            <span className="px-2 py-1 text-xs rounded-full bg-blue-100 text-blue-700 font-semibold">✓ Утверждено</span>
+                          )}
+                          {isLatestForRecord && currentRecord?.status === 'paid' && (
+                            <span className="px-2 py-1 text-xs rounded-full bg-green-100 text-green-700 font-semibold">✓ Выплачено</span>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              onClick={() => void handleDeleteCalculationHistory(entry.id)}
+                              className="px-2 py-1.5 text-xs rounded-lg text-red-600 hover:bg-red-50"
+                              title="Удалить только запись из истории"
+                            >
+                              🗑 Удалить
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  });
+                })()}
+              </div>
+            )}
           </div>
         </>
       )}

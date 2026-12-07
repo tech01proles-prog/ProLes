@@ -783,6 +783,33 @@ internal fun Route.payrollRoutes() {
                 }
 
                 val balance = currentEmployeeBalance(userId)
+                val employeeName = UsersTable.selectAll()
+                    .where { UsersTable.id eq userId }
+                    .singleOrNull()
+                    ?.get(UsersTable.name)
+                    ?.ifBlank { "Сотрудник" }
+                    ?: "Сотрудник"
+                val calculatorName = UsersTable.selectAll()
+                    .where { UsersTable.id eq creatorId }
+                    .singleOrNull()
+                    ?.get(UsersTable.name)
+                    ?.ifBlank { "Пользователь" }
+                    ?: "Пользователь"
+                val calculatedAt = System.currentTimeMillis()
+
+                PayrollCalculationHistoryTable.insert {
+                    it[id] = UUID.randomUUID()
+                    it[PayrollCalculationHistoryTable.salaryRecordId] = recordId
+                    it[PayrollCalculationHistoryTable.employeeId] = userId
+                    it[PayrollCalculationHistoryTable.employeeName] = employeeName
+                    it[PayrollCalculationHistoryTable.calculatedById] = creatorId
+                    it[PayrollCalculationHistoryTable.calculatedByName] = calculatorName
+                    it[PayrollCalculationHistoryTable.periodYear] = body.year
+                    it[PayrollCalculationHistoryTable.periodMonth] = body.month
+                    it[PayrollCalculationHistoryTable.totalAmount] = total
+                    it[PayrollCalculationHistoryTable.createdAt] = calculatedAt
+                }
+
                 SalaryBreakdownResponse(
                     id = recordId.toString(),
                     fixed = breakdown.fixed,
@@ -842,6 +869,52 @@ internal fun Route.payrollRoutes() {
             }
             call.respond(HttpStatusCode.OK, records)
         }
+
+        // Full audit log: one entry per successful calculation, including recalculations.
+        get("/calculation-history") {
+            if (!call.checkPermission(Permission.PAYROLL, "view")) return@get
+            val history = transaction {
+                PayrollCalculationHistoryTable.selectAll()
+                    .orderBy(PayrollCalculationHistoryTable.createdAt to SortOrder.DESC)
+                    .map { row ->
+                        mapOf(
+                            "id" to row[PayrollCalculationHistoryTable.id].value.toString(),
+                            "salaryRecordId" to row[PayrollCalculationHistoryTable.salaryRecordId].toString(),
+                            "employeeId" to row[PayrollCalculationHistoryTable.employeeId].toString(),
+                            "employeeName" to row[PayrollCalculationHistoryTable.employeeName],
+                            "calculatedById" to row[PayrollCalculationHistoryTable.calculatedById]?.toString(),
+                            "calculatedByName" to row[PayrollCalculationHistoryTable.calculatedByName],
+                            "year" to row[PayrollCalculationHistoryTable.periodYear],
+                            "month" to row[PayrollCalculationHistoryTable.periodMonth],
+                            "total" to row[PayrollCalculationHistoryTable.totalAmount],
+                            "createdAt" to row[PayrollCalculationHistoryTable.createdAt]
+                        )
+                    }
+            }
+            call.respond(HttpStatusCode.OK, history)
+        }
+
+        // Only a superadmin may remove an audit entry; this does not change the salary itself.
+        delete("/calculation-history/{historyId}") {
+            val session = call.checkPayrollSession() ?: return@delete
+            if (!session.role.equals("superadmin", ignoreCase = true)) {
+                return@delete call.respond(HttpStatusCode.Forbidden, "Only a superadmin can delete payroll history")
+            }
+            val historyId = runCatching {
+                UUID.fromString(call.parameters["historyId"])
+            }.getOrNull() ?: return@delete call.respond(HttpStatusCode.BadRequest, "Invalid historyId")
+
+            val deleted = transaction {
+                PayrollCalculationHistoryTable.deleteWhere {
+                    PayrollCalculationHistoryTable.id eq historyId
+                }
+            }
+            if (deleted == 0) {
+                return@delete call.respond(HttpStatusCode.NotFound, "Payroll history entry not found")
+            }
+            call.respond(HttpStatusCode.NoContent)
+        }
+
         // 📊 ЭКСПОРТ: агрегированные данные по всем сотрудникам за период
         get("/export") {
             if (!call.checkPermission(Permission.PAYROLL, "view")) return@get

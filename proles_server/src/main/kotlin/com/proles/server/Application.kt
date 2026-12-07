@@ -220,6 +220,44 @@ fun Application.module() {
               AND period_month IS NOT NULL
         """.trimIndent())
 
+        // Append-only history of every successful salary calculation.
+        exec("""
+            CREATE TABLE IF NOT EXISTS payroll_calculation_history (
+                id UUID PRIMARY KEY,
+                salary_record_id UUID NOT NULL,
+                employee_id UUID NOT NULL,
+                employee_name VARCHAR(150) NOT NULL,
+                calculated_by_id UUID,
+                calculated_by_name VARCHAR(150) NOT NULL,
+                period_year INTEGER NOT NULL,
+                period_month INTEGER NOT NULL,
+                total_amount DOUBLE PRECISION NOT NULL,
+                created_at BIGINT NOT NULL
+            )
+        """.trimIndent())
+        exec("CREATE INDEX IF NOT EXISTS payroll_calculation_history_created_idx ON payroll_calculation_history(created_at DESC)")
+        exec("CREATE INDEX IF NOT EXISTS payroll_calculation_history_record_idx ON payroll_calculation_history(salary_record_id)")
+
+        // Bring existing payroll records into the list without inventing who calculated them.
+        exec("""
+            INSERT INTO payroll_calculation_history (
+                id, salary_record_id, employee_id, employee_name,
+                calculated_by_id, calculated_by_name,
+                period_year, period_month, total_amount, created_at
+            )
+            SELECT
+                gen_random_uuid(), sr.id, sr.user_id, u.name,
+                NULL, 'Неизвестно (старый расчёт)',
+                sr.period_year, sr.period_month, sr.total_amount, sr.calculated_at
+            FROM salary_records sr
+            INNER JOIN users u ON u.id = sr.user_id
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM payroll_calculation_history h
+                WHERE h.salary_record_id = sr.id
+            )
+        """.trimIndent())
+
         // 🔥 Инициализируем дефолтные роли
         initDefaultRoles()
         ensureCompanyUser()

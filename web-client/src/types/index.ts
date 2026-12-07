@@ -328,6 +328,19 @@ export interface SalaryRecordDto {
   status: 'draft' | 'approved' | 'paid';
 }
 
+export interface PayrollCalculationHistoryDto {
+  id: string;
+  salaryRecordId: string;
+  employeeId: string;
+  employeeName: string;
+  calculatedById: string | null;
+  calculatedByName: string;
+  year: number;
+  month: number;
+  total: number;
+  createdAt: number;
+}
+
 export interface PayrollExportEmployeeDto {
   userId: string;
   name: string;
