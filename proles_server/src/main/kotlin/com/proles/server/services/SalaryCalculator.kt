@@ -45,9 +45,13 @@ object SalaryCalculator {
         val subprojectName: String,
         val scope: String,
         val rate: Double,
+        val unit: String,
+        val requiredUnits: Double,
+        val dayDates: MutableSet<LocalDate> = linkedSetOf(),
         var hours: Double = 0.0,
         var units: Double = 0.0,
-        var amount: Double = 0.0
+        var amount: Double = 0.0,
+        var isCompleted: Boolean = true
     )
 
     fun calculate(userId: UUID, year: Int, month: Int): SalaryBreakdown {
@@ -83,6 +87,10 @@ object SalaryCalculator {
                     belongsToMonth && effectiveFrom <= endDate &&
                         (effectiveTo == null || effectiveTo >= startDate)
                 }
+                .sortedWith(
+                    compareBy<ResultRow> { it[SalaryComponentsTable.type] }
+                        .thenBy { it[SalaryComponentsTable.id].value.toString() }
+                )
 
             val fixed = components
                 .filter { it[SalaryComponentsTable.type] == "FIXED" }
@@ -104,6 +112,10 @@ object SalaryCalculator {
                         (TimeEntriesTable.hours greater 0f)
                 }
                 .toList()
+                .sortedWith(
+                    compareBy<ResultRow> { it[TimeEntriesTable.date] }
+                        .thenBy { it[TimeEntriesTable.id].value.toString() }
+                )
 
             // Не используем некорректно настроенные ставки при выборе уровня:
             // компонент без положительной ставки не должен блокировать fallback.
@@ -115,12 +127,14 @@ object SalaryCalculator {
                 }
             }
 
-            // На каждой записи применяется самый конкретный уровень среди обоих типов.
-            // Сначала подпроект, затем весь проект, затем общий компонент.
+            // Resolve comment-filtered components before ordinary fallback rates.
+            // Scope precedence stays subproject -> project -> general; within one scope,
+            // the first component in the UI/API list wins when several filters match.
             fun applicableComponents(entry: ResultRow): List<ResultRow> {
                 val projectId = entry[TimeEntriesTable.projectId].value
                 val subprojectId = entry[TimeEntriesTable.subprojectId]?.value
                 val entryDate = entry[TimeEntriesTable.date]
+                val comment = entry[TimeEntriesTable.comment].orEmpty()
 
                 val applicableForDate = timeComponents.filter { component ->
                     val from = component[SalaryComponentsTable.effectiveFrom]
@@ -128,23 +142,46 @@ object SalaryCalculator {
                     from <= entryDate && (to == null || to >= entryDate)
                 }
 
-                val subprojectSpecific = applicableForDate.filter { component ->
-                    subprojectId != null &&
+                val scopes = buildList {
+                    if (subprojectId != null) {
+                        add(applicableForDate.filter { component ->
+                            component[SalaryComponentsTable.projectId]?.value == projectId &&
+                                component[SalaryComponentsTable.subprojectId]?.value == subprojectId
+                        })
+                    }
+                    add(applicableForDate.filter { component ->
                         component[SalaryComponentsTable.projectId]?.value == projectId &&
-                        component[SalaryComponentsTable.subprojectId]?.value == subprojectId
-                }
-                if (subprojectSpecific.isNotEmpty()) return subprojectSpecific
+                            component[SalaryComponentsTable.subprojectId] == null
+                    })
+                    add(applicableForDate.filter { component ->
+                        component[SalaryComponentsTable.projectId] == null &&
+                            component[SalaryComponentsTable.subprojectId] == null
+                    })
+                }.filter { it.isNotEmpty() }
 
-                val projectSpecific = applicableForDate.filter { component ->
-                    component[SalaryComponentsTable.projectId]?.value == projectId &&
-                        component[SalaryComponentsTable.subprojectId] == null
-                }
-                if (projectSpecific.isNotEmpty()) return projectSpecific
+                fun filterTerms(component: ResultRow): List<String> =
+                    component[SalaryComponentsTable.commentFilter]
+                        .split(',', ';', '\\n', '\\r')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
 
-                return applicableForDate.filter { component ->
-                    component[SalaryComponentsTable.projectId] == null &&
-                        component[SalaryComponentsTable.subprojectId] == null
+                for (scopeComponents in scopes) {
+                    val firstMatch = scopeComponents.firstOrNull { component ->
+                        filterTerms(component).any { keyword ->
+                            comment.contains(keyword, ignoreCase = true)
+                        }
+                    }
+                    if (firstMatch != null) return listOf(firstMatch)
                 }
+
+                for (scopeComponents in scopes) {
+                    val ordinaryComponents = scopeComponents.filter {
+                        filterTerms(it).isEmpty()
+                    }
+                    if (ordinaryComponents.isNotEmpty()) return ordinaryComponents
+                }
+
+                return emptyList()
             }
 
             val projectNames = mutableMapOf<UUID, String>()
@@ -179,7 +216,8 @@ object SalaryCalculator {
             val hourlyLines = mutableListOf<PayrollHourEntryDto>()
             val componentAccumulators =
                 linkedMapOf<ComponentBreakdownKey, ComponentBreakdownAccumulator>()
-            var piece = 0.0
+            // A general day-based component counts each calendar date once across all projects.
+            val generalDayKeys = mutableMapOf<Pair<UUID, LocalDate>, ComponentBreakdownKey>()
 
             periodEntries.forEach { entry ->
                 val applicable = applicableComponents(entry)
@@ -213,35 +251,55 @@ object SalaryCalculator {
                     }
                     if (rate <= 0.0) return@componentLoop
 
-                    val key = ComponentBreakdownKey(
-                        componentId = componentId,
-                        projectId = projectId,
-                        subprojectId = subprojectId
-                    )
                     val scope = when {
                         component[SalaryComponentsTable.subprojectId] != null -> "SUBPROJECT"
                         component[SalaryComponentsTable.projectId] != null -> "PROJECT"
                         else -> "GENERAL"
                     }
+                    val unit = if (type == "PIECE") {
+                        component[SalaryComponentsTable.pieceUnit].uppercase()
+                    } else {
+                        "HOUR"
+                    }
+                    val requiredUnits = if (type == "PIECE") {
+                        component[SalaryComponentsTable.amount]
+                    } else {
+                        0.0
+                    }
+
+                    val key = when {
+                        type == "PIECE" && unit == "DAY" && scope == "PROJECT" ->
+                            ComponentBreakdownKey(componentId, projectId, null)
+                        type == "PIECE" && unit == "DAY" && scope == "GENERAL" ->
+                            generalDayKeys.getOrPut(componentId to entry[TimeEntriesTable.date]) {
+                                ComponentBreakdownKey(componentId, projectId, null)
+                            }
+                        else -> ComponentBreakdownKey(componentId, projectId, subprojectId)
+                    }
+                    val keySubprojectName = if (key.subprojectId == subprojectId) subprojectName else ""
                     val accumulator = componentAccumulators.getOrPut(key) {
                         ComponentBreakdownAccumulator(
                             componentId = componentId,
                             type = type,
-                            projectId = projectId,
+                            projectId = key.projectId,
                             projectName = projectName,
-                            subprojectId = subprojectId,
-                            subprojectName = subprojectName,
+                            subprojectId = key.subprojectId,
+                            subprojectName = keySubprojectName,
                             scope = scope,
-                            rate = rate
+                            rate = rate,
+                            unit = unit,
+                            requiredUnits = requiredUnits
                         )
                     }
 
                     accumulator.hours += entryHours
                     if (type == "PIECE") {
-                        // Текущая модель сдельной оплаты: одна единица за рабочую запись.
-                        accumulator.units += 1.0
-                        accumulator.amount += rate
-                        piece += rate
+                        if (unit == "DAY") {
+                            accumulator.dayDates.add(entry[TimeEntriesTable.date])
+                        } else {
+                            // Existing ENTRY units continue to count one unit per time entry.
+                            accumulator.units += 1.0
+                        }
                     } else {
                         accumulator.amount += entryHours * rate
                     }
@@ -264,6 +322,20 @@ object SalaryCalculator {
                 }
             }
 
+            componentAccumulators.values
+                .filter { it.type == "PIECE" }
+                .forEach { line ->
+                    if (line.unit == "DAY") {
+                        line.units = line.dayDates.size.toDouble()
+                        line.isCompleted = line.units >= line.requiredUnits
+                    }
+                    line.amount = if (line.isCompleted) line.units * line.rate else 0.0
+                }
+
+            val piece = componentAccumulators.values
+                .filter { it.type == "PIECE" }
+                .sumOf { it.amount }
+
             val componentBreakdown = componentAccumulators.values
                 .map { line ->
                     PayrollComponentBreakdownDto(
@@ -277,7 +349,10 @@ object SalaryCalculator {
                         hours = line.hours,
                         units = line.units,
                         rate = line.rate,
-                        amount = line.amount
+                        amount = line.amount,
+                        unit = line.unit,
+                        requiredUnits = line.requiredUnits,
+                        isCompleted = line.isCompleted
                     )
                 }
                 .sortedWith(
