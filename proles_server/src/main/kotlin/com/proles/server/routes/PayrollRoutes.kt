@@ -22,6 +22,7 @@ import org.jetbrains.exposed.sql.SqlExpressionBuilder.greaterEq
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.lessEq
 import org.jetbrains.exposed.sql.transactions.transaction
 import java.time.LocalDate as JavaLocalDate
+import java.math.BigDecimal
 import java.util.UUID
 
 @Serializable
@@ -254,6 +255,44 @@ internal fun Route.payrollRoutes() {
                 PayrollBalanceSummaryDto(userId.toString(), transactions.sumOf { it.amount }, transactions)
             }
             call.respond(HttpStatusCode.OK, result)
+        }
+
+        post("/balance/{userId}/reset") {
+            val session = call.checkPayrollSession() ?: return@post
+            if (!session.role.equals("superadmin", ignoreCase = true)) {
+                return@post call.respond(HttpStatusCode.Forbidden, "Only a superadmin can reset an employee balance")
+            }
+
+            val userId = runCatching {
+                UUID.fromString(call.parameters["userId"])
+            }.getOrNull() ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid userId")
+
+            // Preserve the full audit trail: insert one adjustment for the exact current balance.
+            // A second click is harmless because the transaction becomes a no-op once balance is zero.
+            transaction {
+                val currentBalance = EmployeeBalanceTransactionsTable
+                    .selectAll()
+                    .where { EmployeeBalanceTransactionsTable.userId eq userId }
+                    .toList()
+                    .fold(BigDecimal.ZERO) { total, row ->
+                        total.add(row[EmployeeBalanceTransactionsTable.amount])
+                    }
+
+                if (currentBalance.compareTo(BigDecimal.ZERO) != 0) {
+                    EmployeeBalanceTransactionsTable.insert {
+                        it[id] = UUID.randomUUID()
+                        it[EmployeeBalanceTransactionsTable.userId] = userId
+                        it[salaryRecordId] = null
+                        it[transactionType] = "RESET"
+                        it[amount] = currentBalance.negate()
+                        it[comment] = "Обнуление баланса удержаний"
+                        it[createdBy] = session.userId
+                        it[createdAt] = System.currentTimeMillis()
+                    }
+                }
+            }
+
+            call.respond(HttpStatusCode.NoContent)
         }
 
         // Получить все компоненты зарплаты (для CostCalculationPage)
