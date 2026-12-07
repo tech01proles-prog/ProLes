@@ -210,7 +210,9 @@ fun Application.module() {
                 ADD COLUMN IF NOT EXISTS period_year INTEGER,
                 ADD COLUMN IF NOT EXISTS period_month INTEGER,
                 ADD COLUMN IF NOT EXISTS source_component_id UUID,
-                ADD COLUMN IF NOT EXISTS renew BOOLEAN NOT NULL DEFAULT FALSE
+                ADD COLUMN IF NOT EXISTS renew BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD COLUMN IF NOT EXISTS comment_filter TEXT NOT NULL DEFAULT '',
+                ADD COLUMN IF NOT EXISTS piece_unit VARCHAR(16) NOT NULL DEFAULT 'ENTRY'
         """.trimIndent())
         exec("""
             CREATE UNIQUE INDEX IF NOT EXISTS salary_components_source_period_uidx
