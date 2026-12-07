@@ -161,7 +161,7 @@ object SalaryCalculator {
 
                 fun filterTerms(component: ResultRow): List<String> =
                     component[SalaryComponentsTable.commentFilter]
-                        .split(',', ';', '\\n', '\\r')
+                        .split(',', ';', '\n', '\r')
                         .map { it.trim() }
                         .filter { it.isNotEmpty() }
 
@@ -217,7 +217,9 @@ object SalaryCalculator {
             val componentAccumulators =
                 linkedMapOf<ComponentBreakdownKey, ComponentBreakdownAccumulator>()
             // A general day-based component counts each calendar date once across all projects.
-            val generalDayKeys = mutableMapOf<Pair<UUID, LocalDate>, ComponentBreakdownKey>()
+            // Keep a per-project owner for allocating each day's rate without moving hours between projects.
+            val generalDayOwners = mutableMapOf<Pair<UUID, LocalDate>, ComponentBreakdownKey>()
+            val generalDayCounts = mutableMapOf<UUID, MutableSet<LocalDate>>()
 
             periodEntries.forEach { entry ->
                 val applicable = applicableComponents(entry)
@@ -271,9 +273,7 @@ object SalaryCalculator {
                         type == "PIECE" && unit == "DAY" && scope == "PROJECT" ->
                             ComponentBreakdownKey(componentId, projectId, null)
                         type == "PIECE" && unit == "DAY" && scope == "GENERAL" ->
-                            generalDayKeys.getOrPut(componentId to entry[TimeEntriesTable.date]) {
-                                ComponentBreakdownKey(componentId, projectId, null)
-                            }
+                            ComponentBreakdownKey(componentId, projectId, null)
                         else -> ComponentBreakdownKey(componentId, projectId, subprojectId)
                     }
                     val keySubprojectName = if (key.subprojectId == subprojectId) subprojectName else ""
@@ -295,7 +295,14 @@ object SalaryCalculator {
                     accumulator.hours += entryHours
                     if (type == "PIECE") {
                         if (unit == "DAY") {
-                            accumulator.dayDates.add(entry[TimeEntriesTable.date])
+                            val entryDate = entry[TimeEntriesTable.date]
+                            if (scope == "GENERAL") {
+                                generalDayCounts.getOrPut(componentId) { linkedSetOf() }.add(entryDate)
+                                val ownerKey = generalDayOwners.getOrPut(componentId to entryDate) { key }
+                                if (ownerKey == key) accumulator.dayDates.add(entryDate)
+                            } else {
+                                accumulator.dayDates.add(entryDate)
+                            }
                         } else {
                             // Existing ENTRY units continue to count one unit per time entry.
                             accumulator.units += 1.0
@@ -327,7 +334,12 @@ object SalaryCalculator {
                 .forEach { line ->
                     if (line.unit == "DAY") {
                         line.units = line.dayDates.size.toDouble()
-                        line.isCompleted = line.units >= line.requiredUnits
+                        val countedDays = if (line.scope == "GENERAL") {
+                            generalDayCounts[line.componentId]?.size?.toDouble() ?: 0.0
+                        } else {
+                            line.units
+                        }
+                        line.isCompleted = countedDays >= line.requiredUnits
                     }
                     line.amount = if (line.isCompleted) line.units * line.rate else 0.0
                 }
