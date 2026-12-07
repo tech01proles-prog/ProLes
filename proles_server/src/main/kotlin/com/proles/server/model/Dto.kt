@@ -491,6 +491,7 @@ data class PayrollComponentBreakdownDto(
     val amount: Double = 0.0,
     val unit: String = "ENTRY",
     val requiredUnits: Double = 0.0,
+    val completionUnits: Double = 0.0,
     val isCompleted: Boolean = true
 )
 
