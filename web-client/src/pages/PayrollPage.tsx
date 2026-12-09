@@ -13,7 +13,7 @@ import { useToast } from '../components/Toast/ToastContext';
 const COMPONENT_TYPES = {
   FIXED: { label: 'Фиксированная', description: 'Базовая сумма', color: 'bg-blue-100 text-blue-700 border-blue-200', accent: '#2563eb', soft: '#eff6ff' },
   HOURLY: { label: 'Почасовая', description: 'За каждый отработанный час', color: 'bg-indigo-100 text-indigo-700 border-indigo-200', accent: '#4f46e5', soft: '#eef2ff' },
-  PIECE: { label: 'Сдельная', description: 'За выполненные единицы', color: 'bg-orange-100 text-orange-700 border-orange-200', accent: '#ea580c', soft: '#fff7ed' },
+  PIECE: { label: 'Сдельная', description: 'Фиксированная сумма за проект/подпроект', color: 'bg-orange-100 text-orange-700 border-orange-200', accent: '#ea580c', soft: '#fff7ed' },
   BONUS: { label: 'Бонус', description: 'Дополнительное начисление', color: 'bg-emerald-100 text-emerald-700 border-emerald-200', accent: '#059669', soft: '#ecfdf5' },
   PENALTY: { label: 'Штраф', description: 'Удержание из начислений', color: 'bg-red-100 text-red-700 border-red-200', accent: '#dc2626', soft: '#fef2f2' },
   MARGIN_PERCENT: { label: 'Процент от маржи', description: 'Доля маржи проекта', color: 'bg-purple-100 text-purple-700 border-purple-200', accent: '#9333ea', soft: '#faf5ff' },
@@ -85,7 +85,7 @@ export function PayrollPage() {
     ratePerHour: '',
     ratePerUnit: '',
     commentFilter: '',
-    pieceUnit: 'ENTRY' as 'ENTRY' | 'DAY',
+    pieceUnit: 'FIXED' as 'ENTRY' | 'DAY' | 'FIXED',
     description: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
     effectiveTo: '',
@@ -318,7 +318,7 @@ export function PayrollPage() {
     setEditingForUserId(targetUserId);
     setForm({
       type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
-      ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'ENTRY', description: '',
+      ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'FIXED', description: '',
       effectiveFrom, effectiveTo: '', periodYear: year, periodMonth: month, renew: false,
     });
     setShowForm(true);
@@ -355,8 +355,8 @@ export function PayrollPage() {
         projectId: form.projectId || null,
         subprojectId: form.subprojectId || null,
         ratePerHour: form.ratePerHour ? parseFloat(form.ratePerHour) : null,
-        ratePerUnit: form.ratePerUnit ? parseFloat(form.ratePerUnit) : null,
-        commentFilter: form.type === 'HOURLY' || form.type === 'PIECE' ? form.commentFilter.trim() : '',
+        ratePerUnit: form.type === 'PIECE' && form.pieceUnit !== 'FIXED' && form.ratePerUnit ? parseFloat(form.ratePerUnit) : null,
+        commentFilter: form.type === 'HOURLY' || (form.type === 'PIECE' && form.pieceUnit !== 'FIXED') ? form.commentFilter.trim() : '',
         pieceUnit: form.type === 'PIECE' ? form.pieceUnit : 'ENTRY',
         description: form.description,
         effectiveFrom: form.effectiveFrom,
@@ -381,7 +381,7 @@ export function PayrollPage() {
       const resetDate = `${form.periodYear}-${String(form.periodMonth).padStart(2, '0')}-01`;
       setForm({
         type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
-        ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'ENTRY', description: '',
+        ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'FIXED', description: '',
         effectiveFrom: resetDate, effectiveTo: '', periodYear: form.periodYear,
         periodMonth: form.periodMonth, renew: false,
       });
@@ -417,7 +417,7 @@ export function PayrollPage() {
       ratePerHour: component.ratePerHour?.toString() || '',
       ratePerUnit: component.ratePerUnit?.toString() || '',
       commentFilter: component.commentFilter || '',
-      pieceUnit: component.pieceUnit || 'ENTRY',
+      pieceUnit: component.pieceUnit || (component.type === 'PIECE' ? 'ENTRY' : 'FIXED'),
       description: component.description,
       effectiveFrom,
       effectiveTo,
@@ -603,21 +603,29 @@ export function PayrollPage() {
                             <input type="number" step="0.01" placeholder="0.00" value={form.ratePerHour} onChange={(e) => setForm({ ...form, ratePerHour: e.target.value })} className="input" />
                           </div>
                         )}
-                        {form.type === 'PIECE' && (
+                        {form.type === 'PIECE' && form.pieceUnit === 'FIXED' && (
+                          <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
+                            <label>Сумма</label>
+                            <input type="number" step="0.01" min="0" placeholder="0.00" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="input" />
+                            <p className="text-xs text-slate-500 mt-1">Будет автоматически начислена как выполненная сделка за выбранный проект или подпроект.</p>
+                          </div>
+                        )}
+                        {form.type === 'PIECE' && form.pieceUnit !== 'FIXED' && (
                           <>
                             <div className="proles-input-group">
-                              <label>Единица измерения</label>
+                              <label>Старая единица измерения</label>
                               <select
                                 value={form.pieceUnit}
-                                onChange={(e) => setForm({ ...form, pieceUnit: e.target.value as 'ENTRY' | 'DAY' })}
+                                onChange={(e) => setForm({ ...form, pieceUnit: e.target.value as 'ENTRY' | 'DAY' | 'FIXED' | 'FIXED' })}
                                 className="input bg-white dark:bg-slate-900"
                               >
                                 <option value="ENTRY">Запись рабочего времени</option>
                                 <option value="DAY">Рабочий день</option>
                               </select>
+                              <p className="text-xs text-slate-500 mt-1">Исторический формат компонента. Изменение его параметров не меняет прошлые расчёты.</p>
                             </div>
                             <div className="proles-input-group">
-                              <label>Ставка за {form.pieceUnit === 'DAY' ? 'день' : 'единицу'}</label>
+                              <label>Старая ставка за {form.pieceUnit === 'DAY' ? 'день' : 'единицу'}</label>
                               <input type="number" step="0.01" placeholder="0.00" value={form.ratePerUnit} onChange={(e) => setForm({ ...form, ratePerUnit: e.target.value })} className="input" />
                             </div>
                             <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
@@ -627,7 +635,7 @@ export function PayrollPage() {
                             </div>
                           </>
                         )}
-                        {(form.type === 'HOURLY' || form.type === 'PIECE') && (
+                        {(form.type === 'HOURLY' || (form.type === 'PIECE' && form.pieceUnit !== 'FIXED')) && (
                           <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
                             <label>Фильтр по комментарию</label>
                             <input
