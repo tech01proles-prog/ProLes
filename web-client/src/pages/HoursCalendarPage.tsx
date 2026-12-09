@@ -184,6 +184,23 @@ export function HoursCalendarPage() {
         </div>
       </section>
 
+      {(selectedUserIds.size === 1 || selectedProjectIds.size === 1) && (
+        <section>
+          <div className="mb-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+            {selectedUserIds.size === 1
+              ? 'Сводка сотрудника по проектам за месяц'
+              : 'Сводка сотрудников по выбранному проекту за месяц'}
+          </div>
+          <SelectedUsersHoursPanel
+            entries={filteredEntries}
+            users={users}
+            projects={projects}
+            year={calYear}
+            month={calMonth}
+          />
+        </section>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="card flex items-center gap-3 border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50 p-4 dark:border-blue-900 dark:from-blue-950/30 dark:to-indigo-950/30">
           <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-900/60 dark:text-blue-300">◷</div>
@@ -316,17 +333,6 @@ export function HoursCalendarPage() {
         </div>
       </section>
 
-      {selectedUserIds.size === 1 && (
-        <details className="group">
-          <summary className="card flex cursor-pointer list-none items-center justify-between gap-3 p-4 font-semibold text-slate-800 transition hover:border-indigo-200 dark:text-slate-100 dark:hover:border-indigo-800">
-            <span>Сводка сотрудника по проектам за месяц</span>
-            <span className="text-slate-400 transition group-open:rotate-180">⌄</span>
-          </summary>
-          <div className="mt-3">
-            <SelectedUsersHoursPanel entries={filteredEntries} users={users} projects={projects} year={calYear} month={calMonth} />
-          </div>
-        </details>
-      )}
     </div>
   );
 }
