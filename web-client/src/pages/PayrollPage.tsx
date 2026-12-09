@@ -1214,7 +1214,7 @@ export function PayrollPage() {
                               💸 Выплатить
                             </button>
                           )}
-                          {salaryRecord?.status === 'paid' && (
+                          {isLatestCalculation && salaryRecord?.status === 'paid' && (
                             <span className="whitespace-nowrap rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">✓ Выплачено</span>
                           )}
                           {!isLatestCalculation && (
@@ -1469,6 +1469,11 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
         <div className="mt-2 text-xs text-slate-500">
           {Math.abs(snapshot.withholding || 0) > 0.005 && <span>Удержание: −{formatMoney(snapshot.withholding)} </span>}
           {Math.abs(snapshot.withholdingRepayment || 0) > 0.005 && <span>Погашение: +{formatMoney(snapshot.withholdingRepayment)}</span>}
+        </div>
+      )}
+      {Math.abs(snapshot.balance || 0) > 0.005 && (
+        <div className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
+          Баланс после расчёта: {formatMoney(snapshot.balance)}
         </div>
       )}
       {snapshot.adjustmentComment?.trim() && (
