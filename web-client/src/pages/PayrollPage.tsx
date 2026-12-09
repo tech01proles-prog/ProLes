@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../api/client';
 import type {
-  SalaryComponentDto, SalaryBreakdownResponse, PayrollComponentBreakdownDto, SalaryRecordDto,
+  SalaryComponentDto, SalaryBreakdownResponse, SalaryRecordDto,
   PayrollCalculationHistoryDto, PayrollExportResponse, UserDto, ProjectDto, SubprojectDto
 } from '../types';
 import { generateUUID, formatDate, formatDateTimeExact, formatMoney, monthName } from '../lib/utils';
@@ -1402,7 +1402,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
                   </div>
                   <div className="text-slate-500">
                     {line.hours.toFixed(1)} ч × {formatMoney(line.rate)}/ч
-                    {line.comments.size > 0 ? ` · ${Array.from(line.comments).join('; ')}` : ''}
+                    {line.comments.size > 0 ? ` · ${Array.from(line.comments).slice(0, 2).join('; ')}${line.comments.size > 2 ? '…' : ''}` : ''}
                   </div>
                 </div>
                 <strong className="shrink-0 tabular-nums text-slate-800 dark:text-slate-200">{formatMoney(line.amount)}</strong>
