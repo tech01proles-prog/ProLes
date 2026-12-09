@@ -345,6 +345,33 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
         return getTotalHoursForDate(date, userId) + additionalHours <= 24f
     }
 
+    /**
+     * Determines the country for a newly-created work entry from the user's trip
+     * coverage. Belarus is the normal work country when there is no trip.
+     */
+    fun getWorkCountry(date: LocalDate): String {
+        val currentUserId = user.value?.id ?: return "BY"
+        val trip = trips.value
+            .filter { trip ->
+                (trip.userId == currentUserId || currentUserId in trip.participants) &&
+                    !trip.status.equals("CANCELLED", ignoreCase = true) &&
+                    date >= trip.startDate &&
+                    (trip.endDate == null || date <= trip.endDate)
+            }
+            .maxByOrNull { it.startDate }
+
+        val country = trip?.country?.trim().orEmpty()
+        if (country.isBlank()) return "BY"
+        val normalized = country.uppercase()
+        return when {
+            normalized in setOf("BY", "RB", "РБ") || normalized.contains("БЕЛАР") || normalized.contains("BELARUS") -> "BY"
+            normalized in setOf("RF", "RU", "РФ") || normalized.contains("РОСС") || normalized.contains("RUSSIA") -> "RF"
+            normalized == "KZ" || normalized.contains("КАЗАХ") || normalized.contains("KAZAKH") -> "KZ"
+            normalized == "CN" || normalized.contains("КИТА") || normalized.contains("CHINA") -> "CN"
+            else -> country.take(100)
+        }
+    }
+
     fun addEntry(projectId: String, projectName: String, hours: Float, country: String, comment: String, subprojectId: String? = null, subprojectName: String = ""): AddEntryResult {
         val currentUser = user.value ?: return AddEntryResult.Error("Пользователь не авторизован")
         val date = _selectedDate.value
