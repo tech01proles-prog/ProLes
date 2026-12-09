@@ -32,7 +32,7 @@ const EMPTY_VALUE: TimesheetEntryFormValue = {
   date: '',
   hours: '',
   description: '',
-  country: 'RF',
+  country: 'BY',
 };
 
 const FIELD_CLASS_NAME = [
