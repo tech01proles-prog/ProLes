@@ -38,7 +38,7 @@ private fun normalizeWorkCountry(value: String): String {
         normalized in setOf("RF", "RU", "РФ") || normalized.contains("РОСС") || normalized.contains("RUSSIA") -> "RF"
         normalized == "KZ" || normalized.contains("КАЗАХ") || normalized.contains("KAZAKH") -> "KZ"
         normalized == "CN" || normalized.contains("КИТА") || normalized.contains("CHINA") -> "CN"
-        else -> value.trim().take(10).ifBlank { "BY" }
+        else -> value.trim().take(100).ifBlank { "BY" }
     }
 }
 
