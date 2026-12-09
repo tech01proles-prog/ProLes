@@ -1471,6 +1471,11 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
           {Math.abs(snapshot.withholdingRepayment || 0) > 0.005 && <span>Погашение: +{formatMoney(snapshot.withholdingRepayment)}</span>}
         </div>
       )}
+      {snapshot.adjustmentComment?.trim() && (
+        <div className="mt-2 text-xs text-slate-500">
+          Комментарий к расчёту: {snapshot.adjustmentComment}
+        </div>
+      )}
     </div>
   );
 }
