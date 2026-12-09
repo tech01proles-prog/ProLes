@@ -316,6 +316,7 @@ export interface SalaryBreakdownResponse {
   penalty: number;
   withholding: number;
   withholdingRepayment: number;
+  adjustmentComment?: string;
   gross: number;
   total: number;
   balance: number;
