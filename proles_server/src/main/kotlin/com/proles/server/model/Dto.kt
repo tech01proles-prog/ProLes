@@ -337,7 +337,8 @@ data class SalaryBreakdownResponse(
     val taxInclusiveCost: Double = 0.0,
     val remoteEmployee: Boolean = false,
     val projectGroups: List<PayrollProjectGroupDto> = emptyList(),
-    val componentBreakdown: List<PayrollComponentBreakdownDto> = emptyList()
+    val componentBreakdown: List<PayrollComponentBreakdownDto> = emptyList(),
+    val simpleComponents: List<PayrollSimpleComponentDto> = emptyList()
 )
 
 @Serializable
@@ -492,7 +493,18 @@ data class PayrollComponentBreakdownDto(
     val unit: String = "ENTRY",
     val requiredUnits: Double = 0.0,
     val completionUnits: Double = 0.0,
-    val isCompleted: Boolean = true
+    val isCompleted: Boolean = true,
+    val description: String = ""
+)
+
+@Serializable
+data class PayrollSimpleComponentDto(
+    val componentId: String,
+    val type: String,
+    val amount: Double,
+    val description: String = "",
+    val projectName: String = "Без проекта",
+    val subprojectName: String = ""
 )
 
 @Serializable
@@ -545,7 +557,8 @@ data class PayrollCalculationHistoryDto(
     val year: Int,
     val month: Int,
     val total: Double,
-    val createdAt: Long
+    val createdAt: Long,
+    val snapshot: SalaryBreakdownResponse? = null
 )
 
 @Serializable
