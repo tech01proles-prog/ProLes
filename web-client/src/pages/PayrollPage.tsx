@@ -344,6 +344,12 @@ export function PayrollPage() {
       addToast('Для сдельной оплаты за дни укажи минимальное целое количество рабочих дней', 'error');
       return;
     }
+    if (form.type === 'PIECE' && form.pieceUnit === 'FIXED' &&
+        (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0)
+    ) {
+      addToast('Укажи положительную сумму сделки', 'error');
+      return;
+    }
 
     setSaving(true);
     try {
