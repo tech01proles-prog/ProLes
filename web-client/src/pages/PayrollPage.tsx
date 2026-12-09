@@ -105,7 +105,6 @@ export function PayrollPage() {
   const loadEmployeeComponents = useCallback(async (employeeId: string, year: number, month: number) => {
     if (!employeeId) {
       setEmployeeComponents([]);
-      setEmployeeEntries([]);
       return;
     }
     setEmployeeLoading(true);
