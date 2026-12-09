@@ -408,6 +408,7 @@ object PayrollCalculationHistoryTable : UUIDTable("payroll_calculation_history")
     val periodMonth = integer("period_month")
     val totalAmount = double("total_amount")
     val createdAt = long("created_at").index()
+    val snapshotJson = text("snapshot_json").default("")
 }
 
 
