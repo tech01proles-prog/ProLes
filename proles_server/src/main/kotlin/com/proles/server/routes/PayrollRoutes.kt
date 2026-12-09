@@ -14,6 +14,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.datetime.LocalDate as KtLocalDate
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.exposed.sql.*
@@ -883,20 +884,7 @@ internal fun Route.payrollRoutes() {
                     ?: "Пользователь"
                 val calculatedAt = System.currentTimeMillis()
 
-                PayrollCalculationHistoryTable.insert {
-                    it[id] = UUID.randomUUID()
-                    it[PayrollCalculationHistoryTable.salaryRecordId] = recordId
-                    it[PayrollCalculationHistoryTable.employeeId] = userId
-                    it[PayrollCalculationHistoryTable.employeeName] = employeeName
-                    it[PayrollCalculationHistoryTable.calculatedById] = creatorId
-                    it[PayrollCalculationHistoryTable.calculatedByName] = calculatorName
-                    it[PayrollCalculationHistoryTable.periodYear] = body.year
-                    it[PayrollCalculationHistoryTable.periodMonth] = body.month
-                    it[PayrollCalculationHistoryTable.totalAmount] = total
-                    it[PayrollCalculationHistoryTable.createdAt] = calculatedAt
-                }
-
-                SalaryBreakdownResponse(
+                val response = SalaryBreakdownResponse(
                     id = recordId.toString(),
                     fixed = breakdown.fixed,
                     piece = breakdown.piece,
@@ -909,8 +897,25 @@ internal fun Route.payrollRoutes() {
                     total = total,
                     balance = balance,
                     projectGroups = breakdown.projectGroups,
-                    componentBreakdown = breakdown.componentBreakdown
+                    componentBreakdown = breakdown.componentBreakdown,
+                    simpleComponents = breakdown.simpleComponents
                 )
+
+                PayrollCalculationHistoryTable.insert {
+                    it[id] = UUID.randomUUID()
+                    it[PayrollCalculationHistoryTable.salaryRecordId] = recordId
+                    it[PayrollCalculationHistoryTable.employeeId] = userId
+                    it[PayrollCalculationHistoryTable.employeeName] = employeeName
+                    it[PayrollCalculationHistoryTable.calculatedById] = creatorId
+                    it[PayrollCalculationHistoryTable.calculatedByName] = calculatorName
+                    it[PayrollCalculationHistoryTable.periodYear] = body.year
+                    it[PayrollCalculationHistoryTable.periodMonth] = body.month
+                    it[PayrollCalculationHistoryTable.totalAmount] = total
+                    it[PayrollCalculationHistoryTable.createdAt] = calculatedAt
+                    it[PayrollCalculationHistoryTable.snapshotJson] = Json.encodeToString(response)
+                }
+
+                response
             }
 
 
@@ -973,7 +978,12 @@ internal fun Route.payrollRoutes() {
                             year = row[PayrollCalculationHistoryTable.periodYear],
                             month = row[PayrollCalculationHistoryTable.periodMonth],
                             total = row[PayrollCalculationHistoryTable.totalAmount],
-                            createdAt = row[PayrollCalculationHistoryTable.createdAt]
+                            createdAt = row[PayrollCalculationHistoryTable.createdAt],
+                            snapshot = row[PayrollCalculationHistoryTable.snapshotJson]
+                                .takeIf { it.isNotBlank() }
+                                ?.let { snapshotJson ->
+                                    runCatching { Json.decodeFromString<SalaryBreakdownResponse>(snapshotJson) }.getOrNull()
+                                }
                         )
                     }
             }
