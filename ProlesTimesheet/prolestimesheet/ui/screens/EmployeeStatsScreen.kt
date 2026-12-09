@@ -2,6 +2,8 @@ package com.example.prolestimesheet.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -48,28 +50,31 @@ fun EmployeeStatsScreen(
     val myExpenses = remember(expenses, userId) { expenses.filter { it.userId == userId } }
     val myIncomes = remember(incomes, userId) { incomes.filter { it.userId == userId } }
 
-    // Период (текущий месяц по умолчанию)
+    // Сохраняем быстрые периоды и добавляем произвольный диапазон дат.
     var selectedPeriod by remember { mutableStateOf("month") }
-    
     val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
-    val cutoffDate = remember(selectedPeriod, today) {
-        when (selectedPeriod) {
-            "week" -> today.minus(7, DateTimeUnit.DAY)
-            "month" -> LocalDate(today.year, today.monthNumber, 1)
-            "year" -> LocalDate(today.year, 1, 1)
-            else -> LocalDate(today.year, today.monthNumber, 1)
-        }
+    var customStartDate by remember { mutableStateOf(LocalDate(today.year, today.monthNumber, 1)) }
+    var customEndDate by remember { mutableStateOf(today) }
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
+
+    fun isInSelectedPeriod(date: LocalDate): Boolean = when (selectedPeriod) {
+        "week" -> date >= today.minus(7, DateTimeUnit.DAY)
+        "month" -> date >= LocalDate(today.year, today.monthNumber, 1)
+        "year" -> date >= LocalDate(today.year, 1, 1)
+        "all" -> true
+        "custom" -> date >= customStartDate && date <= customEndDate
+        else -> date >= LocalDate(today.year, today.monthNumber, 1)
     }
 
-    // Фильтрация по периоду
-    val periodEntries = remember(myEntries, cutoffDate) {
-        myEntries.filter { it.date >= cutoffDate }
+    val periodEntries = remember(myEntries, selectedPeriod, today, customStartDate, customEndDate) {
+        myEntries.filter { isInSelectedPeriod(it.date) }
     }
-    val periodExpenses = remember(myExpenses, cutoffDate) {
-        myExpenses.filter { it.date >= cutoffDate }
+    val periodExpenses = remember(myExpenses, selectedPeriod, today, customStartDate, customEndDate) {
+        myExpenses.filter { isInSelectedPeriod(it.date) }
     }
-    val periodIncomes = remember(myIncomes, cutoffDate) {
-        myIncomes.filter { it.date >= cutoffDate }
+    val periodIncomes = remember(myIncomes, selectedPeriod, today, customStartDate, customEndDate) {
+        myIncomes.filter { isInSelectedPeriod(it.date) }
     }
 
     // KPI
@@ -126,6 +131,48 @@ fun EmployeeStatsScreen(
         }.sortedByDescending { it.second }
     }
 
+    if (showStartDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = employeeStatsToEpochMillis(customStartDate)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showStartDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val picked = employeeStatsFromEpochMillis(millis)
+                        customStartDate = picked
+                        if (picked > customEndDate) customEndDate = picked
+                    }
+                    showStartDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartDatePicker = false }) { Text("Отмена") }
+            }
+        ) { DatePicker(state = pickerState) }
+    }
+    if (showEndDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = employeeStatsToEpochMillis(customEndDate)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showEndDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { millis ->
+                        val picked = employeeStatsFromEpochMillis(millis)
+                        customEndDate = if (picked < customStartDate) customStartDate else picked
+                    }
+                    showEndDatePicker = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndDatePicker = false }) { Text("Отмена") }
+            }
+        ) { DatePicker(state = pickerState) }
+    }
+
     Scaffold(
         containerColor = ProlesCanvas,
         topBar = {
@@ -176,23 +223,28 @@ fun EmployeeStatsScreen(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                     ) {
-                        Row {
-                            listOf("week" to "Неделя", "month" to "Месяц", "year" to "Год").forEach { (value, label) ->
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf(
+                                "week" to "Неделя",
+                                "month" to "Месяц",
+                                "year" to "Год",
+                                "all" to "Всё время",
+                                "custom" to "Период"
+                            ).forEach { (value, label) ->
                                 Button(
                                     onClick = { selectedPeriod = value },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (selectedPeriod == value) 
-                                            MaterialTheme.colorScheme.primary 
+                                        containerColor = if (selectedPeriod == value)
+                                            MaterialTheme.colorScheme.primary
                                         else Color.Transparent
                                     ),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                    modifier = Modifier
                                 ) {
                                     Text(
                                         label,
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (selectedPeriod == value) 
-                                            MaterialTheme.colorScheme.onPrimary 
+                                        color = if (selectedPeriod == value)
+                                            MaterialTheme.colorScheme.onPrimary
                                         else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -200,6 +252,29 @@ fun EmployeeStatsScreen(
                         }
                     }
                 }
+                if (selectedPeriod == "custom") {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { showStartDatePicker = true }, modifier = Modifier.weight(1f)) {
+                            Text("С: $customStartDate")
+                        }
+                        OutlinedButton(onClick = { showEndDatePicker = true }, modifier = Modifier.weight(1f)) {
+                            Text("По: $customEndDate")
+                        }
+                    }
+                }
+            }
+
+            // Абсолютное сальдо за выбранный период.
+            item {
+                val balance = totalIncomesAmount - totalExpensesAmount
+                StatCard(
+                    icon = Icons.Default.AccountBalanceWallet,
+                    title = "Сальдо (доходы − расходы)",
+                    value = "${if (balance > 0) "+" else ""}${"%.0f".format(balance)} ₽",
+                    subtitle = "за выбранный период",
+                    color = if (balance >= 0) Color(0xFF2E7D32) else Color(0xFFC62828),
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
 
             // KPI карточки
@@ -344,6 +419,19 @@ fun EmployeeStatsScreen(
             }
         }
     }
+}
+
+private fun employeeStatsToEpochMillis(date: LocalDate): Long =
+    java.time.LocalDate.of(date.year, date.monthNumber, date.dayOfMonth)
+        .atStartOfDay(java.time.ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+
+private fun employeeStatsFromEpochMillis(millis: Long): LocalDate {
+    val date = java.time.Instant.ofEpochMilli(millis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDate()
+    return LocalDate(date.year, date.monthValue, date.dayOfMonth)
 }
 
 @Composable
