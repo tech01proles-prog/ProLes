@@ -105,6 +105,13 @@ object SalaryCalculator {
                 .filter { it[SalaryComponentsTable.type] == "PENALTY" }
                 .sumOf { it[SalaryComponentsTable.amount] }
 
+            // New-style PIECE components are fixed project/subproject bonuses.
+            // Legacy ENTRY/DAY rows keep their historical time-based calculation below.
+            val fixedPieceComponents = components.filter {
+                it[SalaryComponentsTable.type] == "PIECE" &&
+                    it[SalaryComponentsTable.pieceUnit].uppercase() == "FIXED"
+            }
+
             val periodEntries = TimeEntriesTable.selectAll()
                 .where {
                     (TimeEntriesTable.userId eq userId) and
@@ -122,7 +129,8 @@ object SalaryCalculator {
             // компонент без положительной ставки не должен блокировать fallback.
             val timeComponents = components.filter { component ->
                 when (component[SalaryComponentsTable.type]) {
-                    "PIECE" -> (component[SalaryComponentsTable.ratePerUnit] ?: 0.0) > 0.0
+                    "PIECE" -> component[SalaryComponentsTable.pieceUnit].uppercase() != "FIXED" &&
+                        (component[SalaryComponentsTable.ratePerUnit] ?: 0.0) > 0.0
                     "HOURLY" -> (component[SalaryComponentsTable.ratePerHour] ?: 0.0) > 0.0
                     else -> false
                 }
@@ -348,11 +356,51 @@ object SalaryCalculator {
                     line.amount = if (line.isCompleted) line.units * line.rate else 0.0
                 }
 
-            val piece = componentAccumulators.values
-                .filter { it.type == "PIECE" }
-                .sumOf { it.amount }
+            val piece = fixedPieceComponents.sumOf { it[SalaryComponentsTable.amount] } +
+                componentAccumulators.values
+                    .filter { it.type == "PIECE" }
+                    .sumOf { it.amount }
 
-            val componentBreakdown = componentAccumulators.values
+            val fixedPieceBreakdown = fixedPieceComponents.map { component ->
+                val projectId = component[SalaryComponentsTable.projectId]?.value
+                val subprojectId = component[SalaryComponentsTable.subprojectId]?.value
+                val amount = component[SalaryComponentsTable.amount]
+                val projectName = projectId?.let { id ->
+                    projectNames.getOrPut(id) {
+                        ProjectsTable.selectAll()
+                            .where { ProjectsTable.id eq id }
+                            .limit(1)
+                            .singleOrNull()
+                            ?.get(ProjectsTable.name)
+                            .orEmpty()
+                            .ifBlank { "Проект" }
+                    }
+                } ?: "Без проекта"
+
+                PayrollComponentBreakdownDto(
+                    componentId = component[SalaryComponentsTable.id].value.toString(),
+                    type = "PIECE",
+                    projectId = projectId?.toString() ?: UUID(0L, 0L).toString(),
+                    projectName = projectName,
+                    subprojectId = subprojectId?.toString(),
+                    subprojectName = resolveSubprojectName(subprojectId),
+                    scope = when {
+                        subprojectId != null -> "SUBPROJECT"
+                        projectId != null -> "PROJECT"
+                        else -> "GENERAL"
+                    },
+                    hours = 0.0,
+                    units = 1.0,
+                    rate = amount,
+                    amount = amount,
+                    unit = "FIXED",
+                    requiredUnits = 0.0,
+                    completionUnits = 1.0,
+                    isCompleted = true
+                )
+            }
+
+            val componentBreakdown = (fixedPieceBreakdown + componentAccumulators.values
                 .map { line ->
                     PayrollComponentBreakdownDto(
                         componentId = line.componentId.toString(),
@@ -376,7 +424,7 @@ object SalaryCalculator {
                     compareBy<PayrollComponentBreakdownDto> { it.projectName }
                         .thenBy { it.subprojectName }
                         .thenBy { it.type }
-                )
+                ))
 
             // Сохраняем прежний hourly-only формат для экранов и экспортов,
             // которые используют projectGroups как пояснение почасовой части.
