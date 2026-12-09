@@ -619,14 +619,15 @@ export function PayrollPage() {
                         {form.type === 'PIECE' && form.pieceUnit !== 'FIXED' && (
                           <>
                             <div className="proles-input-group">
-                              <label>Старая единица измерения</label>
+                              <label>Формат сдельного компонента</label>
                               <select
                                 value={form.pieceUnit}
                                 onChange={(e) => setForm({ ...form, pieceUnit: e.target.value as 'ENTRY' | 'DAY' | 'FIXED' })}
                                 className="input bg-white dark:bg-slate-900"
                               >
-                                <option value="ENTRY">Запись рабочего времени</option>
-                                <option value="DAY">Рабочий день</option>
+                                <option value="ENTRY">Старая оплата за запись</option>
+                                <option value="DAY">Старая оплата за рабочий день</option>
+                                <option value="FIXED">Фиксированная сумма</option>
                               </select>
                               <p className="text-xs text-slate-500 mt-1">Исторический формат компонента. Изменение его параметров не меняет прошлые расчёты.</p>
                             </div>
