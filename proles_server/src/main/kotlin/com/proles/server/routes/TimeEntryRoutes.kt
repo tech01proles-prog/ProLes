@@ -57,7 +57,7 @@ private fun resolveWorkCountry(userId: UUID, workDate: KtLocalDate): String {
             val isCancelled = trip[BusinessTripsTable.status].equals("CANCELLED", ignoreCase = true)
             val tripStart = trip[BusinessTripsTable.startDate] ?: trip[BusinessTripsTable.date]
             val tripEnd = trip[BusinessTripsTable.endDate] ?: trip[BusinessTripsTable.completedDate]
-            belongsToUser && workDate >= tripStart && (tripEnd == null || workDate <= tripEnd)
+            belongsToUser && !isCancelled && workDate >= tripStart && (tripEnd == null || workDate <= tripEnd)
         }
         .maxByOrNull { trip -> trip[BusinessTripsTable.startDate] ?: trip[BusinessTripsTable.date] }
 
