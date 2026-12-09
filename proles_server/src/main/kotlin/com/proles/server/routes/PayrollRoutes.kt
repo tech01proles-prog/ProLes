@@ -120,7 +120,10 @@ private fun validPayrollPeriod(
 
 private fun validateSalaryComponent(body: SalaryComponentDto): String? {
     val pieceUnit = body.pieceUnit.trim().uppercase()
-    if (pieceUnit !in setOf("ENTRY", "DAY")) return "Unsupported piece unit"
+    if (pieceUnit !in setOf("ENTRY", "DAY", "FIXED")) return "Unsupported piece unit"
+    if (pieceUnit != "ENTRY" && body.type != "PIECE") {
+        return "Piecework units are only valid for piecework components"
+    }
     if (pieceUnit == "DAY" && body.type != "PIECE") {
         return "Day is only a valid unit for piecework components"
     }
