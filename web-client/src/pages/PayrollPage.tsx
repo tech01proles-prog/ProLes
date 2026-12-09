@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../api/client';
 import type {
   SalaryComponentDto, SalaryBreakdownResponse, PayrollComponentBreakdownDto, SalaryRecordDto,
-  PayrollCalculationHistoryDto, PayrollExportResponse, UserDto, ProjectDto, TimeEntryDto, SubprojectDto
+  PayrollCalculationHistoryDto, PayrollExportResponse, UserDto, ProjectDto, SubprojectDto
 } from '../types';
 import { generateUUID, formatDate, formatDateTimeExact, formatMoney, monthName } from '../lib/utils';
 import { exportPayrollToExcel, exportPayrollToPdf, exportMySalaryToExcel, exportMySalaryToPdf } from '../lib/export';
@@ -59,9 +59,7 @@ export function PayrollPage() {
   const [allProjects, setAllProjects] = useState<ProjectDto[]>([]);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [employeeComponents, setEmployeeComponents] = useState<SalaryComponentDto[]>([]);
-  const [employeeBreakdown, setEmployeeBreakdown] = useState<SalaryBreakdownResponse | null>(null);
-  const [employeeEntries, setEmployeeEntries] = useState<TimeEntryDto[]>([]);
-  const [employeeHoursLoading, setEmployeeHoursLoading] = useState(false);
+  const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
   const [employeeBalance, setEmployeeBalance] = useState<EmployeeBalance | null>(null);
   const [resettingBalance, setResettingBalance] = useState(false);
   const [withholdingAmount, setWithholdingAmount] = useState('');
@@ -104,32 +102,9 @@ export function PayrollPage() {
   const canManageEmployeePayroll = can('payroll', 'view') && (can('payroll', 'create') || can('payroll', 'edit') || can('payroll', 'delete'));
   const isSuperAdmin = user?.role?.trim().toLowerCase() === 'superadmin';
 
-  const loadEmployeeHours = useCallback(async (employeeId: string) => {
-    if (!employeeId) {
-      setEmployeeEntries([]);
-      return;
-    }
-    setEmployeeHoursLoading(true);
-    try {
-      const from = `${exportPeriod.year}-${String(exportPeriod.month).padStart(2, '0')}-01`;
-      const lastDay = new Date(exportPeriod.year, exportPeriod.month, 0).getDate();
-      const to = `${exportPeriod.year}-${String(exportPeriod.month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-      const { data } = await api.get<TimeEntryDto[]>('/entries', {
-        params: { userId: employeeId, dateFrom: from, dateTo: to },
-      });
-      setEmployeeEntries(data || []);
-    } catch (err) {
-      console.error(err);
-      setEmployeeEntries([]);
-    } finally {
-      setEmployeeHoursLoading(false);
-    }
-  }, [exportPeriod.month, exportPeriod.year]);
-
   const loadEmployeeComponents = useCallback(async (employeeId: string, year: number, month: number) => {
     if (!employeeId) {
       setEmployeeComponents([]);
-      setEmployeeBreakdown(null);
       setEmployeeEntries([]);
       return;
     }
@@ -139,7 +114,6 @@ export function PayrollPage() {
         params: { year, month },
       });
       setEmployeeComponents(data || []);
-      setEmployeeBreakdown(null);
     } catch (err) {
       console.error(err);
       addToast('Не удалось загрузить компоненты сотрудника', 'error');
@@ -188,8 +162,11 @@ export function PayrollPage() {
         withholdingRepaymentAmount: Number(repaymentAmount) || 0,
         comment: adjustmentComment.trim(),
       });
-      setEmployeeBreakdown(data);
-      await Promise.all([loadAdminData(), loadMyData(), loadEmployeeBalance(selectedEmployeeId)]);
+      const [historyRows] = await Promise.all([loadAdminData(), loadMyData(), loadEmployeeBalance(selectedEmployeeId)]);
+      const latestHistoryEntry = historyRows
+        .filter((entry) => entry.salaryRecordId === data.id)
+        .sort((a, b) => b.createdAt - a.createdAt)[0];
+      if (latestHistoryEntry) setExpandedHistoryId(latestHistoryEntry.id);
       setWithholdingAmount('');
       setRepaymentAmount('');
       setAdjustmentComment('');
@@ -239,8 +216,8 @@ export function PayrollPage() {
     }
   }, [user, canViewEmployees, canManageEmployeePayroll, calcPeriod.year, calcPeriod.month]);
 
-  const loadAdminData = useCallback(async () => {
-    if (!canManageEmployeePayroll) return;
+  const loadAdminData = useCallback(async (): Promise<PayrollCalculationHistoryDto[]> => {
+    if (!canManageEmployeePayroll) return [];
     setLoading(true);
     try {
       const [usersRes, projRes, recRes, payrollUsersRes, historyRes] = await Promise.allSettled([
@@ -257,9 +234,12 @@ export function PayrollPage() {
       );
       setAllProjects(projRes.status === 'fulfilled' ? projRes.value.data : []);
       setAllRecords(recRes.status === 'fulfilled' ? recRes.value.data : []);
-      setCalculationHistory(historyRes.status === 'fulfilled' ? historyRes.value.data : []);
+      const history = historyRes.status === 'fulfilled' ? historyRes.value.data : [];
+      setCalculationHistory(history);
+      return history;
     } catch (err) {
       console.error(err);
+      return [];
     } finally {
       setLoading(false);
     }
@@ -269,10 +249,6 @@ export function PayrollPage() {
     if (tab === 'my') loadMyData();
     else loadAdminData();
   }, [tab, loadMyData, loadAdminData]);
-
-  useEffect(() => {
-    if (selectedEmployeeId) loadEmployeeHours(selectedEmployeeId);
-  }, [selectedEmployeeId, exportPeriod.year, exportPeriod.month, loadEmployeeHours]);
 
   useEffect(() => {
     if (selectedEmployeeId) {
@@ -472,12 +448,6 @@ export function PayrollPage() {
     }
   };
 
-  const selectedSalaryRecord = allRecords.find((record) =>
-    record.userId === selectedEmployeeId &&
-    record.year === exportPeriod.year &&
-    record.month === exportPeriod.month
-  );
-
   const handleDeleteCalculationHistory = async (historyId: string) => {
     if (!window.confirm('Удалить только запись из истории расчётов? Сама зарплата и статус выплаты не изменятся.')) return;
     try {
@@ -517,6 +487,18 @@ export function PayrollPage() {
       );
     }
   };
+
+  const sortedCalculationHistory = useMemo(
+    () => [...calculationHistory].sort((a, b) => b.createdAt - a.createdAt),
+    [calculationHistory],
+  );
+  const latestCalculationByRecordId = useMemo(() => {
+    const latest = new Map<string, string>();
+    sortedCalculationHistory.forEach((entry) => {
+      if (!latest.has(entry.salaryRecordId)) latest.set(entry.salaryRecordId, entry.id);
+    });
+    return latest;
+  }, [sortedCalculationHistory]);
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
@@ -948,11 +930,10 @@ export function PayrollPage() {
                       onChange={(e) => {
                         const employeeId = e.target.value;
                         setSelectedEmployeeId(employeeId);
-                        setEmployeeBreakdown(null);
-                        setWithholdingAmount('');
+                                          setWithholdingAmount('');
                         setRepaymentAmount('');
                         setAdjustmentComment('');
-                        void Promise.all([loadEmployeeHours(employeeId), loadEmployeeBalance(employeeId)]);
+                        void loadEmployeeBalance(employeeId);
                       }}
                       className="input w-full min-w-0 max-w-full bg-white dark:bg-slate-900"
                     >
@@ -987,21 +968,6 @@ export function PayrollPage() {
                     <button disabled={!selectedEmployeeId || calculating} onClick={handleCalculateEmployee} className="btn-primary px-5 py-2.5 whitespace-nowrap disabled:opacity-50 bg-emerald-600 hover:bg-emerald-700">
                       {calculating ? '⏳ Расчёт...' : '🧮 Рассчитать зарплату'}
                     </button>
-                  )}
-                  {can('payroll', 'edit') && selectedSalaryRecord?.status !== 'paid' && (
-                    <button
-                      disabled={!selectedSalaryRecord || !selectedEmployeeId}
-                      onClick={() => selectedSalaryRecord && void handleUpdateStatus(selectedSalaryRecord.id, 'paid')}
-                      title={!selectedSalaryRecord ? 'Сначала рассчитайте зарплату за выбранный месяц' : 'Отметить зарплату как выплаченную'}
-                      className="px-5 py-2.5 rounded-lg text-sm font-bold bg-amber-500 text-white hover:bg-amber-600 shadow-sm whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-amber-500"
-                    >
-                      💸 Выплатить
-                    </button>
-                  )}
-                  {selectedSalaryRecord?.status === 'paid' && (
-                    <span className="px-3 py-2.5 rounded-lg text-sm font-semibold bg-green-100 text-green-700 whitespace-nowrap">
-                      ✓ Уже выплачено
-                    </span>
                   )}
                 </div>
 
@@ -1103,47 +1069,6 @@ export function PayrollPage() {
                       </details>
                     )}
 
-                    {/* 🕒 Подробные часы выбранного сотрудника за период */}
-                    {selectedEmployeeId && (
-                      <EmployeeHoursDetails
-                        entries={employeeEntries}
-                        projects={allProjects}
-                        componentBreakdown={employeeBreakdown?.componentBreakdown || []}
-                        calculated={employeeBreakdown !== null}
-                        year={exportPeriod.year}
-                        month={exportPeriod.month}
-                        loading={employeeHoursLoading}
-                      />
-                    )}
-
-                    {employeeBreakdown && (
-                      <>
-                        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                          <div>
-                            <div className="font-bold text-emerald-900">Расчёт за {monthName(exportPeriod.month)} {exportPeriod.year}</div>
-                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm font-semibold text-emerald-800">
-                              {[
-                                Math.abs(employeeBreakdown.fixed) > 0.005 ? `Фикс ${formatMoney(employeeBreakdown.fixed)}` : null,
-                                Math.abs(employeeBreakdown.hourly) > 0.005 ? `Часы ${formatMoney(employeeBreakdown.hourly)}` : null,
-                                Math.abs(employeeBreakdown.piece) > 0.005 ? `Сдельная ${formatMoney(employeeBreakdown.piece)}` : null,
-                                Math.abs(employeeBreakdown.bonus) > 0.005 ? `Бонус ${formatMoney(employeeBreakdown.bonus)}` : null,
-                                Math.abs(employeeBreakdown.penalty || 0) > 0.005 ? `Штраф −${formatMoney(employeeBreakdown.penalty)}` : null,
-                                Math.abs(employeeBreakdown.withholding || 0) > 0.005 ? `Удержано −${formatMoney(employeeBreakdown.withholding)}` : null,
-                                Math.abs(employeeBreakdown.withholdingRepayment || 0) > 0.005 ? `Погашено +${formatMoney(employeeBreakdown.withholdingRepayment)}` : null,
-                              ].filter((part): part is string => part !== null).map((part, index) => (
-                                <span key={part}>{index > 0 && <span className="mr-3 text-emerald-500">·</span>}{part}</span>
-                              ))}
-                            </div>
-                          </div>
-                          <div className="text-right">
-                            <div className="text-2xl font-black text-emerald-700">{formatMoney(employeeBreakdown.total)}</div>
-                            {Math.abs(employeeBreakdown.balance || 0) > 0.005 && <div className="text-sm font-semibold text-amber-800">Баланс: {formatMoney(employeeBreakdown.balance)}</div>}
-                          </div>
-                        </div>
-                        </div>
-                      </>
-                    )}
                   </div>
                 )}
               </div>
@@ -1248,53 +1173,68 @@ export function PayrollPage() {
                 Расчётов пока нет. После выполнения расчёта записи появятся здесь.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-700">
-                <table className="w-full min-w-[760px] text-sm">
-                  <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    <tr>
-                      <th className="px-4 py-3 text-left">Кто</th>
-                      <th className="px-4 py-3 text-left">Кому</th>
-                      <th className="px-4 py-3 text-left">Период</th>
-                      <th className="px-4 py-3 text-right">Сумма</th>
-                      <th className="px-4 py-3 text-left">Дата и время расчёта</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {[...calculationHistory]
-                      .sort((a, b) => b.createdAt - a.createdAt)
-                      .map((entry) => (
-                        <tr key={entry.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                          <td className="px-4 py-3 font-medium text-slate-900 dark:text-slate-100">
-                            {entry.calculatedByName}
-                          </td>
-                          <td className="px-4 py-3 text-slate-700 dark:text-slate-300">
-                            {entry.employeeName}
-                          </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-slate-600 dark:text-slate-400">
-                            {monthName(entry.month)} {entry.year}
-                          </td>
-                          <td className="px-4 py-3 text-right font-bold text-emerald-700 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+              <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800">
+                {sortedCalculationHistory.map((entry) => {
+                  const salaryRecord = allRecords.find((record) => record.id === entry.salaryRecordId);
+                  const isLatestCalculation = latestCalculationByRecordId.get(entry.salaryRecordId) === entry.id;
+                  const isExpanded = expandedHistoryId === entry.id;
+                  return (
+                    <section key={entry.id} className="bg-white dark:bg-slate-900">
+                      <div className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-4">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedHistoryId(isExpanded ? null : entry.id)}
+                          aria-expanded={isExpanded}
+                          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                        >
+                          <span className="w-5 shrink-0 text-center text-slate-400">{isExpanded ? '⌄' : '›'}</span>
+                          <span className="min-w-0">
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="font-semibold text-slate-900 dark:text-slate-100">{entry.employeeName}</span>
+                              <span className="text-xs text-slate-500">{monthName(entry.month)} {entry.year}</span>
+                            </span>
+                            <span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">
+                              Рассчитал: {entry.calculatedByName} · {formatDateTimeExact(entry.createdAt)}
+                            </span>
+                          </span>
+                        </button>
+                        <div className="flex flex-wrap items-center justify-between gap-3 sm:justify-end">
+                          <strong className="whitespace-nowrap text-base font-black tabular-nums text-emerald-700 dark:text-emerald-400">
                             {formatMoney(entry.total)}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
-                            <div className="flex items-center justify-between gap-3">
-                              <span>{formatDateTimeExact(entry.createdAt)}</span>
-                              {isSuperAdmin && (
-                                <button
-                                  onClick={() => void handleDeleteCalculationHistory(entry.id)}
-                                  className="text-red-600 hover:text-red-700 dark:text-red-400"
-                                  title="Удалить только запись из истории"
-                                  aria-label="Удалить запись из истории"
-                                >
-                                  🗑
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
+                          </strong>
+                          {can('payroll', 'edit') && isLatestCalculation && salaryRecord?.status !== 'paid' && salaryRecord && (
+                            <button
+                              onClick={() => void handleUpdateStatus(entry.salaryRecordId, 'paid')}
+                              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
+                              title="Отметить этот актуальный расчёт как выплаченный"
+                            >
+                              💸 Выплатить
+                            </button>
+                          )}
+                          {isLatestCalculation && salaryRecord?.status === 'paid' && (
+                            <span className="whitespace-nowrap rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">✓ Выплачено</span>
+                          )}
+                          {!isLatestCalculation && (
+                            <span className="whitespace-nowrap text-[11px] text-slate-400" title="Эта версия заменена более поздним перерасчётом">Заменён перерасчётом</span>
+                          )}
+                          {isSuperAdmin && (
+                            <button
+                              onClick={() => void handleDeleteCalculationHistory(entry.id)}
+                              className="text-red-600 hover:text-red-700 dark:text-red-400"
+                              title="Удалить только запись из истории"
+                              aria-label="Удалить запись из истории"
+                            >
+                              🗑
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {isExpanded && (
+                        <PayrollCalculationHistoryDetails snapshot={entry.snapshot} />
+                      )}
+                    </section>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1387,194 +1327,145 @@ function SalaryProjectBreakdown({
     </div>
   );
 }
-function formatPayrollHours(hours: number): string {
-  const minutes = Math.round(hours * 60);
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return m ? `${h} ч ${m} мин` : `${h} ч`;
-}
-
-function EmployeeHoursDetails({
-  entries,
-  projects,
-  componentBreakdown,
-  calculated,
-  year,
-  month,
-  loading,
-}: {
-  entries: TimeEntryDto[];
-  projects: ProjectDto[];
-  componentBreakdown: SalaryBreakdownResponse['componentBreakdown'];
-  calculated: boolean;
-  year: number;
-  month: number;
-  loading: boolean;
-}) {
-  const projectRows = useMemo(() => {
-    const map = new Map<string, { projectId: string; projectName: string; hours: number; days: number; entries: TimeEntryDto[] }>();
-    entries.forEach(entry => {
-      const projectName = entry.projectName || projects.find(p => p.id === entry.projectId)?.name || 'Без проекта';
-      const current = map.get(entry.projectId) || { projectId: entry.projectId, projectName, hours: 0, days: 0, entries: [] };
-      current.hours += entry.hours;
-      current.entries.push(entry);
-      map.set(entry.projectId, current);
-    });
-
-    componentBreakdown.forEach(line => {
-      if (!map.has(line.projectId)) {
-        map.set(line.projectId, {
-          projectId: line.projectId,
-          projectName: line.projectName || 'Без проекта',
-          hours: 0,
-          days: 0,
-          entries: [],
-        });
-      }
-    });
-
-    return Array.from(map.values()).map(row => {
-      const subprojects = new Map<string, { id: string; name: string; hours: number; entries: TimeEntryDto[] }>();
-      row.entries.forEach(entry => {
-        const id = entry.subprojectId || '';
-        const name = entry.subprojectName || (id ? 'Подпроект' : 'Без подпроекта');
-        const current = subprojects.get(id) || { id, name, hours: 0, entries: [] };
-        current.hours += entry.hours;
-        current.entries.push(entry);
-        subprojects.set(id, current);
-      });
-
-      const lines = componentBreakdown.filter(line => line.projectId === row.projectId);
-      lines.filter(line => line.subprojectId).forEach(line => {
-        const id = line.subprojectId!;
-        if (!subprojects.has(id)) {
-          subprojects.set(id, { id, name: line.subprojectName || 'Подпроект', hours: 0, entries: [] });
-        }
-      });
-      return {
-        ...row,
-        days: new Set(row.entries.map(e => e.date)).size,
-        rootComponentLines: lines.filter(line => !line.subprojectId),
-        subprojects: Array.from(subprojects.values()).map(subproject => ({
-          ...subproject,
-          componentLines: lines.filter(line => (line.subprojectId || '') === subproject.id),
-        })).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
-      };
-    }).sort((a, b) => b.hours - a.hours);
-  }, [entries, projects, componentBreakdown]);
-
-  const totalHours = entries.reduce((sum, e) => sum + e.hours, 0);
-
-  const scopeLabel = (scope: PayrollComponentBreakdownDto['scope']) => {
-    if (scope === 'SUBPROJECT') return 'ставка подпроекта';
-    if (scope === 'PROJECT') return 'ставка проекта';
-    return 'общая ставка';
-  };
-
-  const renderComponentLines = (lines: PayrollComponentBreakdownDto[]) => {
-    if (!lines.length) return null;
+function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreakdownResponse | null }) {
+  if (!snapshot) {
     return (
-      <div className="mt-2 grid grid-cols-1 xl:grid-cols-2 gap-1.5">
-        {lines.map(line => {
-          const isPiece = line.type === 'PIECE';
-          return (
-            <div
-              key={line.componentId + ':' + (line.subprojectId || 'no-subproject')}
-              className={`rounded-lg border px-3 py-2 ${isPiece ? 'border-orange-200 bg-orange-50/80' : 'border-indigo-200 bg-indigo-50/80'}`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-                  <span className={`text-xs font-bold ${isPiece ? 'text-orange-800' : 'text-indigo-800'}`}>
-                    {isPiece ? '📦 Сдельная' : '🕒 Почасовая'}
-                  </span>
-                  <span className="text-[10px] text-slate-500">{scopeLabel(line.scope)}</span>
-                </div>
-                <strong className={`shrink-0 text-sm font-black ${isPiece ? 'text-orange-900' : 'text-indigo-900'}`}>
-                  {formatMoney(line.amount)}
-                </strong>
-              </div>
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-700">
-                <span>
-                  {isPiece
-                    ? line.unit === 'FIXED'
-                      ? 'Начисляется автоматически'
-                      : line.unit === 'DAY'
-                        ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
-                        : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
-                    : `${formatPayrollHours(line.hours)} × ${formatMoney(line.rate)}/ч`}
-                </span>
-                {isPiece && line.unit === 'DAY' && line.requiredUnits > 0 && (
-                  <span className={`font-semibold ${line.isCompleted ? 'text-emerald-700' : 'text-red-600'}`}>
-                    Дни: {line.completionUnits.toLocaleString('ru-RU')} / {line.requiredUnits}
-                  </span>
-                )}
-              </div>
-              {isPiece && line.unit === 'ENTRY' && (
-                <div className="mt-0.5 text-[10px] text-slate-500">
-                  {formatPayrollHours(line.hours)} учтено в сдельной части, без повторного начисления по часам
-                </div>
-              )}
-            </div>
-          );
-        })}
+      <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/40">
+        Подробности этого старого расчёта не сохранялись. Доступны только сумма и дата.
       </div>
     );
-  };
+  }
+
+  const hourlyRows = snapshot.projectGroups.flatMap((group) => {
+    const rows = [
+      ...group.entriesWithoutSubproject.map((entry) => ({ ...entry, subprojectName: '' })),
+      ...group.subprojects.flatMap((subproject) =>
+        subproject.entries.map((entry) => ({ ...entry, subprojectName: subproject.subprojectName })),
+      ),
+    ];
+    const grouped = new Map<string, {
+      projectName: string;
+      subprojectName: string;
+      hours: number;
+      rate: number;
+      amount: number;
+      comments: Set<string>;
+    }>();
+    rows.forEach((entry) => {
+      const key = `${entry.subprojectName}|${entry.hourlyCost}`;
+      const current = grouped.get(key) || {
+        projectName: group.projectName,
+        subprojectName: entry.subprojectName,
+        hours: 0,
+        rate: entry.hourlyCost,
+        amount: 0,
+        comments: new Set<string>(),
+      };
+      current.hours += entry.hours;
+      current.amount += entry.amount;
+      if (entry.comment?.trim()) current.comments.add(entry.comment.trim());
+      grouped.set(key, current);
+    });
+    return Array.from(grouped.values()).filter((row) => row.hours > 0);
+  });
+
+  const pieceLines = snapshot.componentBreakdown.filter((line) => line.type === 'PIECE' && line.amount > 0);
+  const simpleComponents = snapshot.simpleComponents || [];
+  const summaryParts = [
+    Math.abs(snapshot.fixed) > 0.005 ? `Фикс ${formatMoney(snapshot.fixed)}` : null,
+    Math.abs(snapshot.hourly) > 0.005 ? `Часы ${formatMoney(snapshot.hourly)}` : null,
+    Math.abs(snapshot.piece) > 0.005 ? `Сдельная ${formatMoney(snapshot.piece)}` : null,
+    Math.abs(snapshot.bonus) > 0.005 ? `Бонус ${formatMoney(snapshot.bonus)}` : null,
+    Math.abs(snapshot.penalty || 0) > 0.005 ? `Штраф −${formatMoney(snapshot.penalty)}` : null,
+    Math.abs(snapshot.withholding || 0) > 0.005 ? `Удержано −${formatMoney(snapshot.withholding)}` : null,
+    Math.abs(snapshot.withholdingRepayment || 0) > 0.005 ? `Погашено +${formatMoney(snapshot.withholdingRepayment)}` : null,
+  ].filter((part): part is string => part !== null);
 
   return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-blue-200 bg-blue-50/60">
-      <div className="flex flex-col gap-2 border-b border-blue-100 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="font-bold text-blue-900">🕒 Рабочее время по проектам</div>
-          <div className="mt-0.5 text-xs text-blue-700">
-            {monthName(month)} {year} • {loading ? 'Загрузка часов…' : `${formatPayrollHours(totalHours)} всего`}
-          </div>
-        </div>
-        {!loading && (
-          <div className="rounded-lg border border-blue-100 bg-white px-3 py-1.5 text-xs font-bold text-blue-700">
-            {projectRows.length} {projectRows.length === 1 ? 'проект' : 'проекта'}
-          </div>
-        )}
+    <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+        {summaryParts.map((part) => <span key={part}>{part}</span>)}
+        <span className="ml-auto text-sm font-black text-emerald-700 dark:text-emerald-400">
+          Итого: {formatMoney(snapshot.total)}
+        </span>
       </div>
 
-      {loading ? (
-        <div className="px-4 py-6 text-center text-sm text-blue-600">Загружаем рабочие записи…</div>
-      ) : projectRows.length === 0 ? (
-        <div className="px-4 py-6 text-center text-sm text-slate-500">За выбранный период часов нет.</div>
-      ) : (
-        <div className="space-y-2 p-2">
-          {projectRows.map(row => (
-            <section key={row.projectId} className="overflow-hidden rounded-xl border border-blue-100 bg-white px-3 py-2.5">
-              <div className="flex items-center justify-between gap-3">
+      {hourlyRows.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Почасовая часть</div>
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {hourlyRows.map((line, index) => (
+              <div key={`${line.projectName}:${line.subprojectName}:${line.rate}:${index}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-semibold text-slate-900">📁 {row.projectName}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-500">{row.days} раб. дн. • {row.entries.length} записей</div>
-                </div>
-                <div className="shrink-0 text-base font-black text-blue-700">{formatPayrollHours(row.hours)}</div>
-              </div>
-
-              <div className="mt-2 space-y-1.5">
-                {renderComponentLines(row.rootComponentLines)}
-                {row.subprojects.map(subproject => (
-                  <div key={subproject.id || 'no-subproject'} className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0 text-sm font-semibold text-slate-800">
-                        {subproject.id ? '↳ ' : '· '}{subproject.name}
-                      </div>
-                      <div className="shrink-0 text-xs font-bold text-slate-600">{formatPayrollHours(subproject.hours)}</div>
-                    </div>
-                    {renderComponentLines(subproject.componentLines)}
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                    {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
                   </div>
-                ))}
+                  <div className="text-slate-500">
+                    {line.hours.toFixed(1)} ч × {formatMoney(line.rate)}/ч
+                    {line.comments.size > 0 ? ` · ${Array.from(line.comments).join('; ')}` : ''}
+                  </div>
+                </div>
+                <strong className="shrink-0 tabular-nums text-slate-800 dark:text-slate-200">{formatMoney(line.amount)}</strong>
               </div>
-            </section>
-          ))}
+            ))}
+          </div>
         </div>
       )}
 
-      {!loading && projectRows.length > 0 && !calculated && (
-        <div className="border-t border-blue-100 px-4 py-2.5 text-xs text-slate-500">
-          Рассчитайте зарплату, чтобы увидеть фактическое распределение часов и сдельных единиц.
+      {pieceLines.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Сдельные начисления</div>
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {pieceLines.map((line) => (
+              <div key={`${line.componentId}:${line.projectId}:${line.subprojectId || 'root'}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                    {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
+                    {line.description ? ` · ${line.description}` : ''}
+                  </div>
+                  <div className="text-slate-500">
+                    {line.unit === 'FIXED'
+                      ? 'Фиксированная сумма'
+                      : line.unit === 'DAY'
+                        ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
+                        : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`}
+                  </div>
+                </div>
+                <strong className="shrink-0 tabular-nums text-slate-800 dark:text-slate-200">{formatMoney(line.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {simpleComponents.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Фиксированные начисления и удержания</div>
+          <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
+            {simpleComponents.map((line) => (
+              <div key={line.componentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                    {line.type === 'FIXED' ? 'Фиксированная' : line.type === 'BONUS' ? 'Бонус' : 'Штраф'}
+                    {line.description ? ` · ${line.description}` : ''}
+                  </div>
+                  <div className="text-slate-500">
+                    {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
+                  </div>
+                </div>
+                <strong className={`shrink-0 tabular-nums ${line.type === 'PENALTY' ? 'text-red-600' : 'text-slate-800 dark:text-slate-200'}`}>
+                  {line.type === 'PENALTY' ? '−' : ''}{formatMoney(line.amount)}
+                </strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {(Math.abs(snapshot.withholding || 0) > 0.005 || Math.abs(snapshot.withholdingRepayment || 0) > 0.005) && (
+        <div className="mt-2 text-xs text-slate-500">
+          {Math.abs(snapshot.withholding || 0) > 0.005 && <span>Удержание: −{formatMoney(snapshot.withholding)} </span>}
+          {Math.abs(snapshot.withholdingRepayment || 0) > 0.005 && <span>Погашение: +{formatMoney(snapshot.withholdingRepayment)}</span>}
         </div>
       )}
     </div>
