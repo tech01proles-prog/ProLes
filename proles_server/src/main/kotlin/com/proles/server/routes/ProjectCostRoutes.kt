@@ -14,7 +14,9 @@ import com.proles.server.model.CreateProjectRealizationCostDto
 import com.proles.server.model.ProjectCostPayrollDataDto
 import com.proles.server.model.ProjectCostUpdateDto
 import com.proles.server.model.ProjectRealizationCostDto
+import com.proles.server.model.PayrollComponentBreakdownDto
 import com.proles.server.model.SalaryComponentDto
+import com.proles.server.services.SalaryCalculator
 import com.proles.server.model.UserDto
 import kotlinx.serialization.Serializable
 import io.ktor.http.HttpStatusCode
@@ -44,7 +46,8 @@ private data class PaidSalaryCostDto(
     val month: Int,
     val amount: Double,
     val costAmount: Double,
-    val status: String
+    val status: String,
+    val componentBreakdown: List<PayrollComponentBreakdownDto> = emptyList()
 )
 
 @Serializable
@@ -81,7 +84,7 @@ internal fun Route.projectCostRoutes() {
             val toKey = toYear * 100 + toMonth
             if (fromKey > toKey) return@get call.respond(HttpStatusCode.BadRequest, "Invalid period range")
 
-            val result = transaction {
+            val salaryRecords = transaction {
                 val employeeNames = UsersTable.selectAll()
                     .associate { it[UsersTable.id].value to it[UsersTable.name] }
 
@@ -113,6 +116,19 @@ internal fun Route.projectCostRoutes() {
                         )
                     }
                 }
+            }
+
+            // Reuse the payroll calculator so both new fixed pieces and legacy
+            // ENTRY/DAY piecework are attributed to their real project/subproject.
+            val result = salaryRecords.map { salary ->
+                val pieceLines = runCatching {
+                    SalaryCalculator.calculate(
+                        UUID.fromString(salary.userId),
+                        salary.year,
+                        salary.month
+                    ).componentBreakdown.filter { it.type == "PIECE" && it.amount > 0.0 }
+                }.getOrElse { emptyList() }
+                salary.copy(componentBreakdown = pieceLines)
             }
 
             call.respond(HttpStatusCode.OK, result)
