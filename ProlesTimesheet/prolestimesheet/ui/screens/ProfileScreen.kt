@@ -22,10 +22,11 @@ import com.example.prolestimesheet.ui.theme.*
 import com.example.prolestimesheet.ui.viewmodel.TimesheetViewModel
 import kotlinx.datetime.Clock
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.todayIn
 import kotlin.math.roundToInt
 
-enum class StatsPeriod { MONTH, ALL }
+enum class StatsPeriod { MONTH, ALL, CUSTOM }
 
 @Composable
 fun ProfileScreen(
@@ -47,8 +48,11 @@ fun ProfileScreen(
     val entries by viewModel.entries.collectAsState()
     val unreadCount by viewModel.unreadCount.collectAsState()
     var statsPeriod by remember { mutableStateOf(StatsPeriod.MONTH) }
-
     val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+    var customStartDate by remember { mutableStateOf(LocalDate(today.year, today.monthNumber, 1)) }
+    var customEndDate by remember { mutableStateOf(today) }
+    var showStartDatePicker by remember { mutableStateOf(false) }
+    var showEndDatePicker by remember { mutableStateOf(false) }
     val monthNames = listOf(
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
         "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
@@ -58,15 +62,14 @@ fun ProfileScreen(
     val myExpenses = expenses.filter { it.userId == user?.id }
     val myIncomes = incomes.filter { it.userId == user?.id }
 
-    val periodEntries = if (statsPeriod == StatsPeriod.MONTH) {
-        myEntries.filter { it.date.year == today.year && it.date.monthNumber == today.monthNumber }
-    } else myEntries
-    val periodExpenses = if (statsPeriod == StatsPeriod.MONTH) {
-        myExpenses.filter { it.date.year == today.year && it.date.monthNumber == today.monthNumber }
-    } else myExpenses
-    val periodIncomes = if (statsPeriod == StatsPeriod.MONTH) {
-        myIncomes.filter { it.date.year == today.year && it.date.monthNumber == today.monthNumber }
-    } else myIncomes
+    fun isInStatsPeriod(date: LocalDate): Boolean = when (statsPeriod) {
+        StatsPeriod.MONTH -> date.year == today.year && date.monthNumber == today.monthNumber
+        StatsPeriod.ALL -> true
+        StatsPeriod.CUSTOM -> date >= customStartDate && date <= customEndDate
+    }
+    val periodEntries = myEntries.filter { isInStatsPeriod(it.date) }
+    val periodExpenses = myExpenses.filter { isInStatsPeriod(it.date) }
+    val periodIncomes = myIncomes.filter { isInStatsPeriod(it.date) }
 
     val hours = periodEntries.sumOf { it.hours.toDouble() }
     val workDays = periodEntries.map { it.date }.distinct().size
@@ -149,6 +152,23 @@ fun ProfileScreen(
                 label = { Text("Всё время") },
                 leadingIcon = { Icon(Icons.Default.AllInclusive, null, modifier = Modifier.size(16.dp)) }
             )
+            FilterChip(
+                selected = statsPeriod == StatsPeriod.CUSTOM,
+                onClick = { statsPeriod = StatsPeriod.CUSTOM },
+                modifier = Modifier.weight(1f),
+                label = { Text("Период") },
+                leadingIcon = { Icon(Icons.Default.Tune, null, modifier = Modifier.size(16.dp)) }
+            )
+        }
+        if (statsPeriod == StatsPeriod.CUSTOM) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { showStartDatePicker = true }, modifier = Modifier.weight(1f)) {
+                    Text("С: $customStartDate")
+                }
+                OutlinedButton(onClick = { showEndDatePicker = true }, modifier = Modifier.weight(1f)) {
+                    Text("По: $customEndDate")
+                }
+            }
         }
 
         ProlesCard(containerColor = ProlesPrimary) {
@@ -156,7 +176,11 @@ fun ProfileScreen(
                 Column(Modifier.weight(1f)) {
                     Text("Личная аналитика", color = Color.White, style = MaterialTheme.typography.titleMedium)
                     Text(
-                        if (statsPeriod == StatsPeriod.MONTH) monthLabel else "За всё время",
+                        when (statsPeriod) {
+                            StatsPeriod.MONTH -> monthLabel
+                            StatsPeriod.ALL -> "За всё время"
+                            StatsPeriod.CUSTOM -> "$customStartDate — $customEndDate"
+                        },
                         color = Color.White.copy(alpha = 0.75f),
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -177,6 +201,12 @@ fun ProfileScreen(
                 AnalyticsValue("Расходы", "%.0f ₽".format(expenseAmount), Modifier.weight(1f))
                 AnalyticsValue("Доходы", "%.0f ₽".format(incomeAmount), Modifier.weight(1f))
             }
+            Spacer(Modifier.height(8.dp))
+            AnalyticsValue(
+                "Сальдо (доходы − расходы)",
+                "%.0f ₽".format(incomeAmount - expenseAmount),
+                Modifier.fillMaxWidth()
+            )
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -262,6 +292,49 @@ fun ProfileScreen(
             modifier = Modifier.height(44.dp)
         )
 
+        if (showStartDatePicker) {
+            val pickerState = rememberDatePickerState(
+                initialSelectedDateMillis = toEpochMillis(customStartDate)
+            )
+            DatePickerDialog(
+                onDismissRequest = { showStartDatePicker = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = fromEpochMillis(millis)
+                            customStartDate = picked
+                            if (picked > customEndDate) customEndDate = picked
+                        }
+                        showStartDatePicker = false
+                    }) { Text("OK") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showStartDatePicker = false }) { Text("Отмена") }
+                }
+            ) { DatePicker(state = pickerState) }
+        }
+
+        if (showEndDatePicker) {
+            val pickerState = rememberDatePickerState(
+                initialSelectedDateMillis = toEpochMillis(customEndDate)
+            )
+            DatePickerDialog(
+                onDismissRequest = { showEndDatePicker = false },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pickerState.selectedDateMillis?.let { millis ->
+                            val picked = fromEpochMillis(millis)
+                            customEndDate = if (picked < customStartDate) customStartDate else picked
+                        }
+                        showEndDatePicker = false
+                    }) { Text("OK") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showEndDatePicker = false }) { Text("Отмена") }
+                }
+            ) { DatePicker(state = pickerState) }
+        }
+
         ProlesDestructiveButton(
             text = "Выйти из аккаунта",
             onClick = onLogout,
@@ -270,6 +343,19 @@ fun ProfileScreen(
         )
         Spacer(Modifier.height(4.dp))
     }
+}
+
+private fun toEpochMillis(date: LocalDate): Long =
+    java.time.LocalDate.of(date.year, date.monthNumber, date.dayOfMonth)
+        .atStartOfDay(java.time.ZoneId.systemDefault())
+        .toInstant()
+        .toEpochMilli()
+
+private fun fromEpochMillis(millis: Long): LocalDate {
+    val date = java.time.Instant.ofEpochMilli(millis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .toLocalDate()
+    return LocalDate(date.year, date.monthValue, date.dayOfMonth)
 }
 
 @Composable
