@@ -28,6 +28,7 @@ import kotlin.math.roundToInt
 
 enum class StatsPeriod { MONTH, ALL, CUSTOM }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     user: User?,
