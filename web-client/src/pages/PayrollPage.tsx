@@ -776,7 +776,7 @@ export function PayrollPage() {
                   <div className="text-2xl font-black">{formatMoney(breakdown.total)}</div>
                 </div>
                 </div>
-                <SalaryProjectBreakdown groups={breakdown.projectGroups} />
+                <SalaryProjectBreakdown groups={breakdown.projectGroups} componentBreakdown={breakdown.componentBreakdown} />
               </>
             )}
           </div>
@@ -1303,18 +1303,27 @@ export function PayrollPage() {
   );
 }
 
-function SalaryProjectBreakdown({ groups }: { groups: SalaryBreakdownResponse['projectGroups'] }) {
+function SalaryProjectBreakdown({
+  groups,
+  componentBreakdown = [],
+}: {
+  groups: SalaryBreakdownResponse['projectGroups'];
+  componentBreakdown?: SalaryBreakdownResponse['componentBreakdown'];
+}) {
   const visible = groups || [];
-  if (!visible.length) return null;
+  const pieces = componentBreakdown.filter(line => line.type === 'PIECE' && line.amount > 0);
+  if (!visible.length && !pieces.length) return null;
 
   return (
-    <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50/50 overflow-hidden">
-      <div className="px-4 py-3 border-b border-indigo-100">
-        <div className="font-bold text-indigo-900">📐 Пояснение расчёта почасовой части</div>
-        <div className="text-xs text-indigo-700 mt-0.5">Для часов проекта действует наиболее конкретная ставка: подпроект → проект → общая.</div>
-      </div>
-      <div className="p-3 space-y-2">
-        {visible.map(group => {
+    <div className="mt-4 space-y-3">
+      {visible.length > 0 && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 overflow-hidden">
+          <div className="px-4 py-3 border-b border-indigo-100">
+            <div className="font-bold text-indigo-900">📐 Пояснение расчёта почасовой части</div>
+            <div className="text-xs text-indigo-700 mt-0.5">Для часов проекта действует наиболее конкретная ставка: подпроект → проект → общая.</div>
+          </div>
+          <div className="p-3 space-y-2">
+            {visible.map(group => {
           const lines = [
             ...group.entriesWithoutSubproject.map(entry => ({ ...entry, subprojectName: '' })),
             ...group.subprojects.flatMap(subproject => subproject.entries.map(entry => ({ ...entry, subprojectName: subproject.subprojectName }))),
@@ -1343,8 +1352,37 @@ function SalaryProjectBreakdown({ groups }: { groups: SalaryBreakdownResponse['p
               </div>
             </div>
           );
-        })}
-      </div>
+            })}
+          </div>
+        </div>
+      )}
+      {pieces.length > 0 && (
+        <div className="rounded-xl border border-orange-200 bg-orange-50/70 overflow-hidden">
+          <div className="border-b border-orange-100 px-4 py-3">
+            <div className="font-bold text-orange-900">📦 Сдельные компоненты</div>
+            <div className="mt-0.5 text-xs text-orange-800">Все новые сделки автоматически считаются выполненными.</div>
+          </div>
+          <div className="space-y-2 p-3">
+            {pieces.map((line) => (
+              <div key={line.componentId} className="flex items-center justify-between gap-3 rounded-lg border border-orange-100 bg-white px-3 py-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-slate-800">
+                    {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {line.unit === 'FIXED'
+                      ? 'Выполнено автоматически'
+                      : line.unit === 'DAY'
+                        ? `${line.units.toLocaleString('ru-RU')} рабочих дней × ${formatMoney(line.rate)}`
+                        : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}`}
+                  </div>
+                </div>
+                <strong className="shrink-0 text-sm font-black text-orange-800">{formatMoney(line.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
