@@ -147,7 +147,6 @@ fun TimesheetScreen(
     var hours by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
     var totalH by remember { mutableStateOf("") }
-    var selectedCountry by remember { mutableStateOf("RF") }
     var showProjectDropdown by remember { mutableStateOf(false) }
     var showHoursDialog by remember { mutableStateOf(false) }
     var showExpenseDialog by remember { mutableStateOf(false) }
@@ -164,7 +163,6 @@ fun TimesheetScreen(
 
     LaunchedEffect(selectedDate, dayEntries) {
         totalH = (dayEntries.sumOf { it.hours.toDouble() }).toString()
-        selectedCountry = dayEntries.firstOrNull()?.country ?: "RF"
     }
 
     fun clearAll() {
@@ -175,7 +173,6 @@ fun TimesheetScreen(
         hours = ""
         comment = ""
         totalH = ""
-        selectedCountry = "RF"
     }
 
     // 🆕 Определяем выходные (суббота/воскресенье) и пользовательские dayOff
@@ -634,21 +631,6 @@ fun TimesheetScreen(
                         singleLine = true
                     )
 
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = selectedCountry == "RF",
-                            onClick = { selectedCountry = "RF" },
-                            label = { Text("🇷🇺 Россия") },
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = selectedCountry == "RB",
-                            onClick = { selectedCountry = "RB" },
-                            label = { Text("🇧🇾 Беларусь") },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
                     OutlinedTextField(
                         value = comment,
                         onValueChange = { comment = it },
@@ -669,7 +651,7 @@ fun TimesheetScreen(
                                 selectedProject!!.id,
                                 selectedProject!!.name,
                                 enteredHours,
-                                selectedCountry,
+                                viewModel.getWorkCountry(selectedDate),
                                 comment,
                                 selectedSubprojectId,
                                 selectedSubprojectName
