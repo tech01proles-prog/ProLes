@@ -99,7 +99,7 @@ data class TimeEntry(
     val projectName: String = "",
     val date: LocalDate,
     val hours: Float = 0f,
-    val country: String = "RF",
+    val country: String = "BY",
     val comment: String = "",
     val synced: Boolean = false,
 )
