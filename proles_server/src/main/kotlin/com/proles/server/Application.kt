@@ -66,6 +66,7 @@ fun Application.module() {
     transaction {
         exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE")
         exec("ALTER TABLE time_entries ALTER COLUMN country TYPE VARCHAR(100), ALTER COLUMN country SET DEFAULT 'BY'")
+        exec("ALTER TABLE payroll_calculation_history ADD COLUMN IF NOT EXISTS snapshot_json TEXT NOT NULL DEFAULT ''")
 
 //        SchemaUtils.createMissingTablesAndColumns(
 //            UsersTable, PositionsTable, ProjectsTable, PersonalTimesheetTasksTable,
