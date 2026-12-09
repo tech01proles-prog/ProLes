@@ -151,7 +151,7 @@ function getEntryComment(entry: TimeEntryDto) {
 }
 
 function getEntryCountry(entry: TimeEntryDto) {
-  return entry.country || 'RF';
+  return entry.country || 'BY';
 }
 
 function getProjectName(entry: TimeEntryDto, projects: ProjectDto[]) {
@@ -184,7 +184,7 @@ function StandardTimesheetPage({
   const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] =
     useState<TimeEntryDto | null>(null);
-  const [formCountry, setFormCountry] = useState('RF');
+  const [formCountry, setFormCountry] = useState('BY');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -400,7 +400,7 @@ function StandardTimesheetPage({
   const openCreateEntry = (date = selectedDate) => {
     setEditingEntry(null);
     setSelectedDate(date);
-    setFormCountry('RF');
+    setFormCountry('BY');
     setEntryModalOpen(true);
   };
 
@@ -424,7 +424,7 @@ function StandardTimesheetPage({
 
     setEntryModalOpen(false);
     setEditingEntry(null);
-    setFormCountry('RF');
+    setFormCountry('BY');
   };
 
   const createEntry = async (
@@ -494,7 +494,7 @@ function StandardTimesheetPage({
 
       setEntryModalOpen(false);
       setEditingEntry(null);
-      setFormCountry('RF');
+      setFormCountry('BY');
 
       await loadData();
     } catch (requestError) {
