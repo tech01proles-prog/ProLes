@@ -622,7 +622,7 @@ export function PayrollPage() {
                               <label>Старая единица измерения</label>
                               <select
                                 value={form.pieceUnit}
-                                onChange={(e) => setForm({ ...form, pieceUnit: e.target.value as 'ENTRY' | 'DAY' | 'FIXED' | 'FIXED' })}
+                                onChange={(e) => setForm({ ...form, pieceUnit: e.target.value as 'ENTRY' | 'DAY' | 'FIXED' })}
                                 className="input bg-white dark:bg-slate-900"
                               >
                                 <option value="ENTRY">Запись рабочего времени</option>
