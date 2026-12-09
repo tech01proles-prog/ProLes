@@ -893,6 +893,7 @@ internal fun Route.payrollRoutes() {
                     penalty = breakdown.penalty,
                     withholding = body.withholdingAmount,
                     withholdingRepayment = repayment,
+                    adjustmentComment = body.comment.trim(),
                     gross = gross,
                     total = total,
                     balance = balance,
