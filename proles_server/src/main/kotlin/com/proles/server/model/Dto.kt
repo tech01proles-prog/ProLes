@@ -331,6 +331,7 @@ data class SalaryBreakdownResponse(
     val penalty: Double = 0.0,
     val withholding: Double = 0.0,
     val withholdingRepayment: Double = 0.0,
+    val adjustmentComment: String = "",
     val gross: Double = fixed + piece + hourly + bonus,
     val total: Double,
     val balance: Double = 0.0,
