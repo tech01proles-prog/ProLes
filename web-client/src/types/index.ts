@@ -278,6 +278,16 @@ export interface PayrollComponentBreakdownDto {
   requiredUnits: number;
   completionUnits: number;
   isCompleted: boolean;
+  description?: string;
+}
+
+export interface PayrollSimpleComponentDto {
+  componentId: string;
+  type: 'FIXED' | 'BONUS' | 'PENALTY';
+  amount: number;
+  description: string;
+  projectName: string;
+  subprojectName: string;
 }
 
 export interface PayrollSubprojectGroupDto {
@@ -313,6 +323,7 @@ export interface SalaryBreakdownResponse {
   remoteEmployee: boolean;
   projectGroups: PayrollProjectGroupDto[];
   componentBreakdown: PayrollComponentBreakdownDto[];
+  simpleComponents?: PayrollSimpleComponentDto[];
 }
 
 export interface SalaryRecordDto {
@@ -345,6 +356,7 @@ export interface PayrollCalculationHistoryDto {
   month: number;
   total: number;
   createdAt: number;
+  snapshot?: SalaryBreakdownResponse | null;
 }
 
 export interface PayrollExportEmployeeDto {
