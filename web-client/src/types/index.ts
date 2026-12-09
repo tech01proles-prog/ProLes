@@ -249,7 +249,7 @@ export interface SalaryComponentDto {
   sourceComponentId: string | null;
   renew: boolean;
   commentFilter: string;
-  pieceUnit: 'ENTRY' | 'DAY';
+  pieceUnit: 'ENTRY' | 'DAY' | 'FIXED';
   isActive: boolean;
 }
 
@@ -274,7 +274,7 @@ export interface PayrollComponentBreakdownDto {
   units: number;
   rate: number;
   amount: number;
-  unit: 'ENTRY' | 'DAY' | 'HOUR';
+  unit: 'ENTRY' | 'DAY' | 'HOUR' | 'FIXED';
   requiredUnits: number;
   completionUnits: number;
   isCompleted: boolean;
