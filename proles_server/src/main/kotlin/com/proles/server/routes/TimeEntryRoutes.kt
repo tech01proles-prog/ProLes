@@ -3,6 +3,7 @@ package com.proles.server.routes
 import com.proles.server.config.PermissionMiddleware
 import com.proles.server.config.PermissionMiddleware.checkPermission
 import com.proles.server.data.TimeEntriesTable
+import com.proles.server.data.BusinessTripsTable
 import com.proles.server.model.Permission
 import com.proles.server.model.TimeEntry
 import io.ktor.http.HttpStatusCode
@@ -29,6 +30,38 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
 import java.time.LocalDate as JavaLocalDate
 import java.util.UUID
+
+private fun normalizeWorkCountry(value: String): String {
+    val normalized = value.trim().uppercase()
+    return when {
+        normalized in setOf("BY", "RB", "РБ") || normalized.contains("БЕЛАР") || normalized.contains("BELARUS") -> "BY"
+        normalized in setOf("RF", "RU", "РФ") || normalized.contains("РОСС") || normalized.contains("RUSSIA") -> "RF"
+        normalized == "KZ" || normalized.contains("КАЗАХ") || normalized.contains("KAZAKH") -> "KZ"
+        normalized == "CN" || normalized.contains("КИТА") || normalized.contains("CHINA") -> "CN"
+        else -> value.trim().take(10).ifBlank { "BY" }
+    }
+}
+
+/**
+ * New time entries use the trip destination for dates covered by a business trip.
+ * Existing time entries are never rewritten when a trip is closed or edited.
+ */
+private fun resolveWorkCountry(userId: UUID, workDate: KtLocalDate): String {
+    val userIdText = userId.toString()
+    val matchingTrip = BusinessTripsTable.selectAll()
+        .toList()
+        .filter { trip ->
+            val tripUserId = trip[BusinessTripsTable.userId].value
+            val participants = trip[BusinessTripsTable.participants]
+            val belongsToUser = tripUserId == userId || participants.contains(userIdText)
+            val tripStart = trip[BusinessTripsTable.startDate] ?: trip[BusinessTripsTable.date]
+            val tripEnd = trip[BusinessTripsTable.endDate] ?: trip[BusinessTripsTable.completedDate]
+            belongsToUser && workDate >= tripStart && (tripEnd == null || workDate <= tripEnd)
+        }
+        .maxByOrNull { trip -> trip[BusinessTripsTable.startDate] ?: trip[BusinessTripsTable.date] }
+
+    return matchingTrip?.let { normalizeWorkCountry(it[BusinessTripsTable.country]) } ?: "BY"
+}
 
 internal fun Route.timeEntryRoutes() {
     route("/api/v1/entries") {
@@ -238,7 +271,7 @@ internal fun Route.timeEntryRoutes() {
                         it[projectName] = entry.projectName
                         it[date] = entryDate
                         it[hours] = entry.hours
-                        it[country] = entry.country
+                        it[country] = resolveWorkCountry(userId, entryDate)
                         it[comment] = entry.comment
                         it[synced] = entry.synced
                     }
@@ -357,7 +390,7 @@ internal fun Route.timeEntryRoutes() {
                             it[projectName] = entry.projectName
                             it[date] = entryDate
                             it[hours] = entry.hours
-                            it[country] = entry.country
+                            it[country] = existing[TimeEntriesTable.country]
                             it[comment] = entry.comment
                             it[synced] = entry.synced
                         }
@@ -382,7 +415,7 @@ internal fun Route.timeEntryRoutes() {
                             it[projectName] = entry.projectName
                             it[date] = entryDate
                             it[hours] = entry.hours
-                            it[country] = entry.country
+                            it[country] = resolveWorkCountry(userId, entryDate)
                             it[comment] = entry.comment
                             it[synced] = entry.synced
                         }
