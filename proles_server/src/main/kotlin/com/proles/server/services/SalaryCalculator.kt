@@ -4,6 +4,7 @@ import com.proles.server.data.*
 import com.proles.server.model.PayrollComponentBreakdownDto
 import com.proles.server.model.PayrollHourEntryDto
 import com.proles.server.model.PayrollProjectGroupDto
+import com.proles.server.model.PayrollSimpleComponentDto
 import com.proles.server.model.PayrollSubprojectGroupDto
 import kotlinx.datetime.LocalDate
 import org.jetbrains.exposed.sql.*
@@ -27,7 +28,8 @@ object SalaryCalculator {
         val penalty: Double,
         val total: Double,
         val projectGroups: List<PayrollProjectGroupDto> = emptyList(),
-        val componentBreakdown: List<PayrollComponentBreakdownDto> = emptyList()
+        val componentBreakdown: List<PayrollComponentBreakdownDto> = emptyList(),
+        val simpleComponents: List<PayrollSimpleComponentDto> = emptyList()
     )
 
     private data class ComponentBreakdownKey(
@@ -44,6 +46,7 @@ object SalaryCalculator {
         val subprojectId: UUID?,
         val subprojectName: String,
         val scope: String,
+        val description: String,
         val rate: Double,
         val unit: String,
         val requiredUnits: Double,
@@ -295,6 +298,7 @@ object SalaryCalculator {
                             subprojectId = key.subprojectId,
                             subprojectName = keySubprojectName,
                             scope = scope,
+                            description = component[SalaryComponentsTable.description],
                             rate = rate,
                             unit = unit,
                             requiredUnits = requiredUnits
@@ -384,6 +388,7 @@ object SalaryCalculator {
                     projectName = projectName,
                     subprojectId = subprojectId?.toString(),
                     subprojectName = resolveSubprojectName(subprojectId),
+                    description = component[SalaryComponentsTable.description],
                     scope = when {
                         subprojectId != null -> "SUBPROJECT"
                         projectId != null -> "PROJECT"
@@ -410,6 +415,7 @@ object SalaryCalculator {
                         subprojectId = line.subprojectId?.toString(),
                         subprojectName = line.subprojectName,
                         scope = line.scope,
+                        description = line.description,
                         hours = line.hours,
                         units = line.units,
                         rate = line.rate,
@@ -425,6 +431,32 @@ object SalaryCalculator {
                         .thenBy { it.subprojectName }
                         .thenBy { it.type }
                 ))
+
+            val simpleComponents = components
+                .filter { it[SalaryComponentsTable.type] in setOf("FIXED", "BONUS", "PENALTY") }
+                .map { component ->
+                    val projectId = component[SalaryComponentsTable.projectId]?.value
+                    val projectName = projectId?.let { id ->
+                        projectNames.getOrPut(id) {
+                            ProjectsTable.selectAll()
+                                .where { ProjectsTable.id eq id }
+                                .limit(1)
+                                .singleOrNull()
+                                ?.get(ProjectsTable.name)
+                                .orEmpty()
+                                .ifBlank { "Проект" }
+                        }
+                    } ?: "Без проекта"
+                    val subprojectId = component[SalaryComponentsTable.subprojectId]?.value
+                    PayrollSimpleComponentDto(
+                        componentId = component[SalaryComponentsTable.id].value.toString(),
+                        type = component[SalaryComponentsTable.type],
+                        amount = component[SalaryComponentsTable.amount],
+                        description = component[SalaryComponentsTable.description],
+                        projectName = projectName,
+                        subprojectName = resolveSubprojectName(subprojectId)
+                    )
+                }
 
             // Сохраняем прежний hourly-only формат для экранов и экспортов,
             // которые используют projectGroups как пояснение почасовой части.
@@ -480,7 +512,8 @@ object SalaryCalculator {
                 penalty = penalty,
                 total = fixed + piece + hourly + bonus - penalty,
                 projectGroups = projectGroups,
-                componentBreakdown = componentBreakdown
+                componentBreakdown = componentBreakdown,
+                simpleComponents = simpleComponents
             )
         }
     }
