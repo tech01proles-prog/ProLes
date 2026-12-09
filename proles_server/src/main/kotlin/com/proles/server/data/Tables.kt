@@ -147,7 +147,7 @@ object TimeEntriesTable : UUIDTable("time_entries") {
     val projectName = varchar("project_name", 150).default("")
     val date = date("date").index()
     val hours = float("hours").default(0f)
-    val country = varchar("country", 10).default("RF")
+    val country = varchar("country", 100).default("BY")
     val roadExpenses = text("road_expenses").nullable()
     val expenseCurrency = varchar("expense_currency", 3).default("RUB")
     val otherExpenses = text("other_expenses").nullable()
