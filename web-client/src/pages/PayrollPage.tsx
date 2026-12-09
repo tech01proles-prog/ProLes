@@ -822,7 +822,7 @@ export function PayrollPage() {
                           )}
                         </div>
                       </div>
-                      <div className={c.type === 'PIECE' ? "text-sm font-semibold text-slate-900 dark:text-slate-100" : "text-2xl font-bold text-slate-900 dark:text-slate-100"}>{c.type === 'PIECE'
+                      <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold text-slate-900 dark:text-slate-100" : "text-2xl font-bold text-slate-900 dark:text-slate-100"}>{c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
                         ? c.pieceUnit === 'DAY'
                           ? `Минимум рабочих дней: ${c.amount}`
                           : `Требуемых единиц: ${c.amount}`
@@ -830,7 +830,7 @@ export function PayrollPage() {
                       {c.ratePerHour != null && c.ratePerHour > 0 && (
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">⏱ {formatMoney(c.ratePerHour)}/час</div>
                       )}
-                      {c.ratePerUnit != null && c.ratePerUnit > 0 && (
+                      {c.pieceUnit !== 'FIXED' && c.ratePerUnit != null && c.ratePerUnit > 0 && (
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>
                       )}
                       {c.commentFilter && (
@@ -1024,13 +1024,13 @@ export function PayrollPage() {
                                   {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
                                 </div>
                               </div>
-                              <div className={c.type === 'PIECE' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE'
+                              <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
                         ? c.pieceUnit === 'DAY'
                           ? `Минимум рабочих дней: ${c.amount}`
                           : `Требуемых единиц: ${c.amount}`
                         : formatMoney(c.amount)}</div>
                               {c.ratePerHour != null && c.ratePerHour > 0 && <div className="text-xs text-slate-500">⏱ {formatMoney(c.ratePerHour)}/час</div>}
-                              {c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
+                              {c.pieceUnit !== 'FIXED' && c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
                               {c.commentFilter && <div className="text-xs text-indigo-600 mt-1">Фильтр: {c.commentFilter}</div>}
                               {(c.projectId || c.subprojectName) && (
                                 <div className="text-xs font-semibold text-indigo-600 mt-1">
@@ -1376,6 +1376,18 @@ function EmployeeHoursDetails({
       map.set(entry.projectId, current);
     });
 
+    componentBreakdown.forEach(line => {
+      if (!map.has(line.projectId)) {
+        map.set(line.projectId, {
+          projectId: line.projectId,
+          projectName: line.projectName || 'Без проекта',
+          hours: 0,
+          days: 0,
+          entries: [],
+        });
+      }
+    });
+
     return Array.from(map.values()).map(row => {
       const subprojects = new Map<string, { id: string; name: string; hours: number; entries: TimeEntryDto[] }>();
       row.entries.forEach(entry => {
@@ -1388,9 +1400,16 @@ function EmployeeHoursDetails({
       });
 
       const lines = componentBreakdown.filter(line => line.projectId === row.projectId);
+      lines.filter(line => line.subprojectId).forEach(line => {
+        const id = line.subprojectId!;
+        if (!subprojects.has(id)) {
+          subprojects.set(id, { id, name: line.subprojectName || 'Подпроект', hours: 0, entries: [] });
+        }
+      });
       return {
         ...row,
         days: new Set(row.entries.map(e => e.date)).size,
+        rootComponentLines: lines.filter(line => !line.subprojectId),
         subprojects: Array.from(subprojects.values()).map(subproject => ({
           ...subproject,
           componentLines: lines.filter(line => (line.subprojectId || '') === subproject.id),
@@ -1432,9 +1451,11 @@ function EmployeeHoursDetails({
               <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-slate-700">
                 <span>
                   {isPiece
-                    ? line.unit === 'DAY'
-                      ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
-                      : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
+                    ? line.unit === 'FIXED'
+                      ? 'Начисляется автоматически'
+                      : line.unit === 'DAY'
+                        ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
+                        : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`
                     : `${formatPayrollHours(line.hours)} × ${formatMoney(line.rate)}/ч`}
                 </span>
                 {isPiece && line.unit === 'DAY' && line.requiredUnits > 0 && (
@@ -1443,7 +1464,7 @@ function EmployeeHoursDetails({
                   </span>
                 )}
               </div>
-              {isPiece && line.unit !== 'DAY' && (
+              {isPiece && line.unit === 'ENTRY' && (
                 <div className="mt-0.5 text-[10px] text-slate-500">
                   {formatPayrollHours(line.hours)} учтено в сдельной части, без повторного начисления по часам
                 </div>
@@ -1488,6 +1509,7 @@ function EmployeeHoursDetails({
               </div>
 
               <div className="mt-2 space-y-1.5">
+                {renderComponentLines(row.rootComponentLines)}
                 {row.subprojects.map(subproject => (
                   <div key={subproject.id || 'no-subproject'} className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2">
                     <div className="flex items-center justify-between gap-3">
