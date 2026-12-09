@@ -1202,16 +1202,19 @@ export function PayrollPage() {
                           <strong className="whitespace-nowrap text-base font-black tabular-nums text-emerald-700 dark:text-emerald-400">
                             {formatMoney(entry.total)}
                           </strong>
-                          {can('payroll', 'edit') && isLatestCalculation && salaryRecord?.status !== 'paid' && salaryRecord && (
+                          {can('payroll', 'edit') && salaryRecord?.status !== 'paid' && (
                             <button
+                              disabled={!isLatestCalculation || !salaryRecord}
                               onClick={() => void handleUpdateStatus(entry.salaryRecordId, 'paid')}
-                              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600"
-                              title="Отметить этот актуальный расчёт как выплаченный"
+                              className="rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-amber-500"
+                              title={isLatestCalculation
+                                ? 'Отметить этот актуальный расчёт как выплаченный'
+                                : 'Эта версия заменена перерасчётом. Выплатить можно только последнюю версию.'}
                             >
                               💸 Выплатить
                             </button>
                           )}
-                          {isLatestCalculation && salaryRecord?.status === 'paid' && (
+                          {salaryRecord?.status === 'paid' && (
                             <span className="whitespace-nowrap rounded-lg bg-emerald-100 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">✓ Выплачено</span>
                           )}
                           {!isLatestCalculation && (
