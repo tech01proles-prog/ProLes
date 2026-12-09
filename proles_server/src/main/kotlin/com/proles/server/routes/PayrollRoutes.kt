@@ -132,6 +132,9 @@ private fun validateSalaryComponent(body: SalaryComponentDto): String? {
     ) {
         return "A day-based piecework component requires a positive whole number of minimum days"
     }
+    if (pieceUnit == "FIXED" && (!body.amount.isFinite() || body.amount <= 0.0)) {
+        return "A fixed piecework component requires a positive amount"
+    }
     return null
 }
 
