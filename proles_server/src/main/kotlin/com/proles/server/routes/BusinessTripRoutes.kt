@@ -372,9 +372,13 @@ internal fun Route.businessTripRoutes() {
                 )
             }
 
-            // Историческая командировка создаётся без уведомлений.
             // Суточные начисляются синхронно за каждый день, включая обе границы.
             PerDiemService.processPerDiems()
+            // Прошедшая командировка сразу создаётся завершённой, поэтому отправляем
+            // только уведомление о завершении (строго если дата окончания раньше сегодня).
+            if (endDate < today) {
+                NotificationService.notifyBusinessTripCompleted(created)
+            }
             call.respond(HttpStatusCode.Created, created)
         }
 
