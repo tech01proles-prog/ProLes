@@ -1137,14 +1137,13 @@ export function PayrollPage() {
                           )}
                         </div>
                       </div>
-                      <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold text-slate-900 dark:text-slate-100" : "text-2xl font-bold text-slate-900 dark:text-slate-100"}>{c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
-                        ? c.pieceUnit === 'DAY'
-                          ? `Минимум рабочих дней: ${c.amount}`
-                          : `Требуемых единиц: ${c.amount}`
-                        : formatMoney(c.amount)}</div>
-                      {c.type === 'ROAD' && (
-                        <div className="mt-1 text-sm font-bold text-amber-700 dark:text-amber-400">{formatMoney(c.amount)} / день</div>
-                      )}
+                      <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold text-slate-900 dark:text-slate-100" : "text-2xl font-bold text-slate-900 dark:text-slate-100"}>{c.type === 'ROAD'
+                        ? `${formatMoney(c.amount)} / день`
+                        : c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
+                          ? c.pieceUnit === 'DAY'
+                            ? `Минимум рабочих дней: ${c.amount}`
+                            : `Требуемых единиц: ${c.amount}`
+                          : formatMoney(c.amount)}</div>
                       {c.type === 'HOURLY' && c.workType && (
                         <div className="mt-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
                           {c.workType === 'SHOREMONTAGE_RF' ? 'Шефмонтаж РФ' : c.workType === 'SHOREMONTAGE_RB' ? 'Шефмонтаж РБ' : 'Производство'}
@@ -1332,12 +1331,13 @@ export function PayrollPage() {
                                   {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
                                 </div>
                               </div>
-                              <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
-                        ? c.pieceUnit === 'DAY'
-                          ? `Минимум рабочих дней: ${c.amount}`
-                          : `Требуемых единиц: ${c.amount}`
-                        : formatMoney(c.amount)}</div>
-                              {c.type === 'ROAD' && <div className="mt-1 text-xs font-bold text-amber-700">{formatMoney(c.amount)} / день</div>}
+                              <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'ROAD'
+                        ? `${formatMoney(c.amount)} / день`
+                        : c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
+                          ? c.pieceUnit === 'DAY'
+                            ? `Минимум рабочих дней: ${c.amount}`
+                            : `Требуемых единиц: ${c.amount}`
+                          : formatMoney(c.amount)}</div>
                               {c.type === 'HOURLY' && c.workType && <div className="mt-1 text-xs font-semibold text-indigo-700">{c.workType === 'SHOREMONTAGE_RF' ? 'Шефмонтаж РФ' : c.workType === 'SHOREMONTAGE_RB' ? 'Шефмонтаж РБ' : 'Производство'}</div>}
                               {c.ratePerHour != null && c.ratePerHour > 0 && <div className="text-xs text-slate-500">⏱ {formatMoney(c.ratePerHour)}/час</div>}
                               {c.pieceUnit !== 'FIXED' && c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
@@ -1802,7 +1802,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
 
       {pieceLines.length > 0 && (
         <div className="mt-3">
-          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Сдельные начисления</div>
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">Сдельные начисления</div>
           <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
             {pieceLines.map((line) => (
               <div key={`${line.componentId}:${line.projectId}:${line.subprojectId || 'root'}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
@@ -1811,7 +1811,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
                     {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
                     {line.description ? ` · ${line.description}` : ''}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="font-medium text-slate-700 dark:text-slate-300">
                     {line.unit === 'FIXED'
                       ? 'Фиксированная сумма'
                       : line.unit === 'DAY'
@@ -1819,7 +1819,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
                         : `${line.units.toLocaleString('ru-RU')} ед. × ${formatMoney(line.rate)}/ед.`}
                   </div>
                 </div>
-                <strong className="shrink-0 tabular-nums text-slate-800 dark:text-slate-200">{formatMoney(line.amount)}</strong>
+                <strong className="shrink-0 tabular-nums text-orange-800 dark:text-orange-300">{formatMoney(line.amount)}</strong>
               </div>
             ))}
           </div>
@@ -1828,7 +1828,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
 
       {simpleComponents.length > 0 && (
         <div className="mt-3">
-          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Фиксированные начисления и удержания</div>
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-700 dark:text-slate-200">Фиксированные начисления и удержания</div>
           <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
             {simpleComponents.map((line) => (
               <div key={line.componentId} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
@@ -1837,11 +1837,11 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
                     {line.type === 'FIXED' ? 'Фиксированная' : line.type === 'BONUS' ? 'Бонус' : 'Штраф'}
                     {line.description ? ` · ${line.description}` : ''}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="font-medium text-slate-700 dark:text-slate-300">
                     {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
                   </div>
                 </div>
-                <strong className={`shrink-0 tabular-nums ${line.type === 'PENALTY' ? 'text-red-600' : 'text-slate-800 dark:text-slate-200'}`}>
+                <strong className={`shrink-0 tabular-nums ${line.type === 'PENALTY' ? 'text-red-700 dark:text-red-400' : line.type === 'BONUS' ? 'text-emerald-700 dark:text-emerald-400' : 'text-indigo-800 dark:text-indigo-300'}`}>
                   {line.type === 'PENALTY' ? '−' : ''}{formatMoney(line.amount)}
                 </strong>
               </div>
@@ -1851,14 +1851,14 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
       )}
 
       {(Math.abs(snapshot.withholding || 0) > 0.005 || Math.abs(snapshot.withholdingRepayment || 0) > 0.005) && (
-        <div className="mt-2 text-xs text-slate-500">
-          {Math.abs(snapshot.withholding || 0) > 0.005 && <span>Удержание: −{formatMoney(snapshot.withholding)} </span>}
-          {Math.abs(snapshot.withholdingRepayment || 0) > 0.005 && <span>Погашение: +{formatMoney(snapshot.withholdingRepayment)}</span>}
+        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
+          {Math.abs(snapshot.withholding || 0) > 0.005 && <span className="text-rose-700 dark:text-rose-400">Предварительное удержание: −{formatMoney(snapshot.withholding)}</span>}
+          {Math.abs(snapshot.withholdingRepayment || 0) > 0.005 && <span className="text-emerald-700 dark:text-emerald-400">Предварительное погашение: +{formatMoney(snapshot.withholdingRepayment)}</span>}
         </div>
       )}
       {Math.abs(snapshot.balance || 0) > 0.005 && (
         <div className="mt-2 text-xs font-semibold text-amber-700 dark:text-amber-400">
-          Баланс после расчёта: {formatMoney(snapshot.balance)}
+          Баланс до выплаты: {formatMoney(snapshot.balance)}
         </div>
       )}
       {snapshot.adjustmentComment?.trim() && (
