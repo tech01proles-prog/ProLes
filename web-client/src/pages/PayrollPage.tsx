@@ -316,6 +316,14 @@ export function PayrollPage() {
       return;
     }
 
+    if (form.type === 'ROAD' && (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0)) {
+      addToast('Укажи положительную сумму за день дороги', 'error');
+      return;
+    }
+    if (form.type === 'HOURLY' && (!Number.isFinite(Number(form.ratePerHour)) || Number(form.ratePerHour) <= 0)) {
+      addToast('Укажи положительную почасовую ставку', 'error');
+      return;
+    }
     if (form.type === 'PIECE' && form.pieceUnit === 'DAY' &&
         (!Number.isInteger(Number(form.amount)) || Number(form.amount) < 1)
     ) {
@@ -341,7 +349,9 @@ export function PayrollPage() {
         ratePerHour: form.ratePerHour ? parseFloat(form.ratePerHour) : null,
         ratePerUnit: form.type === 'PIECE' && form.pieceUnit !== 'FIXED' && form.ratePerUnit ? parseFloat(form.ratePerUnit) : null,
         commentFilter: form.type === 'HOURLY' || (form.type === 'PIECE' && form.pieceUnit !== 'FIXED') ? form.commentFilter.trim() : '',
+        workType: form.type === 'HOURLY' ? form.workType : null,
         pieceUnit: form.type === 'PIECE' ? form.pieceUnit : 'ENTRY',
+        allowDuplicate: false,
         description: form.description,
         effectiveFrom: form.effectiveFrom,
         effectiveTo: form.effectiveTo || null,
@@ -355,8 +365,22 @@ export function PayrollPage() {
         // Редактирование существующего компонента
         await api.put(`/payroll/components/${editingComponentId}`, payload);
       } else {
-        // Создание нового компонента
-        await api.post('/payroll/components', payload);
+        // При точном совпадении типа, проекта и подпроекта просим явное подтверждение.
+        try {
+          await api.post('/payroll/components', payload);
+        } catch (requestError) {
+          const response = (requestError as {
+            response?: { status?: number; data?: { code?: string; message?: string } };
+          }).response;
+          if (response?.status !== 409 || response.data?.code !== 'duplicate_component') {
+            throw requestError;
+          }
+          const confirmed = window.confirm(
+            response.data.message || 'Такой компонент уже есть. Всё равно добавить новый компонент?'
+          );
+          if (!confirmed) return;
+          await api.post('/payroll/components', { ...payload, allowDuplicate: true });
+        }
       }
       
       setShowForm(false);
@@ -365,7 +389,7 @@ export function PayrollPage() {
       const resetDate = `${form.periodYear}-${String(form.periodMonth).padStart(2, '0')}-01`;
       setForm({
         type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
-        ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'FIXED', description: '',
+        ratePerHour: '', ratePerUnit: '', commentFilter: '', workType: 'PRODUCTION', pieceUnit: 'FIXED', description: '',
         effectiveFrom: resetDate, effectiveTo: '', periodYear: form.periodYear,
         periodMonth: form.periodMonth, renew: false,
       });
