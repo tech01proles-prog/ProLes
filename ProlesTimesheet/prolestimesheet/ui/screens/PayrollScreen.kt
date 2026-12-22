@@ -105,10 +105,11 @@ fun PayrollScreen(
             Log.d("ApiClient","✅ $salaryBreakdown")
             val fixed = salaryBreakdown?.fixed ?: 0.0
             val piece = salaryBreakdown?.piece ?: 0.0
+            val road = salaryBreakdown?.road ?: 0.0
             val hourly = salaryBreakdown?.hourly ?: 0.0
             val bonus = salaryBreakdown?.bonus ?: 0.0
             val total = salaryBreakdown?.total ?: 0.0
-            Log.d("ApiClient", "✅ UI updated: fixed=$fixed, piece=$piece, hourly=$hourly, bonus=$bonus, total=$total")
+            Log.d("ApiClient", "✅ UI updated: fixed=$fixed, piece=$piece, road=$road, hourly=$hourly, bonus=$bonus, total=$total")
         }
     }
 
@@ -126,6 +127,7 @@ fun PayrollScreen(
     // Серверный расчёт (salaryBreakdown — это Map<String, Any>)
     val fixed = salaryBreakdown?.fixed ?: 0.0
     val piece = salaryBreakdown?.piece ?: 0.0
+    val road = salaryBreakdown?.road ?: 0.0
     val hourly = salaryBreakdown?.hourly ?: 0.0
     val bonus = salaryBreakdown?.bonus ?: 0.0
     val total = salaryBreakdown?.total ?: 0.0
@@ -300,6 +302,12 @@ fun PayrollScreen(
                                 Text("${"%.2f".format(piece)} ₽", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color(0xFF6A1B9A))
                             }
                         }
+                        if (road > 0) {
+                            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                                Text("🚗 Дорога:", style = MaterialTheme.typography.bodyLarge)
+                                Text("${"%.2f".format(road)} ₽", style = MaterialTheme.typography.titleMedium, color = androidx.compose.ui.graphics.Color(0xFFD97706))
+                            }
+                        }
                         if (bonus > 0) {
                             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
                                 Text("🎁 Премия:", style = MaterialTheme.typography.bodyLarge)
@@ -307,7 +315,7 @@ fun PayrollScreen(
                             }
                         }
 
-                        if (fixed == 0.0 && hourly == 0.0 && piece == 0.0 && bonus == 0.0) {
+                        if (fixed == 0.0 && hourly == 0.0 && piece == 0.0 && road == 0.0 && bonus == 0.0) {
                             Text(
                                 "Компоненты зарплаты не настроены",
                                 style = MaterialTheme.typography.bodyMedium,
