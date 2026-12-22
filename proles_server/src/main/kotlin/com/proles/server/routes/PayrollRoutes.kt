@@ -705,8 +705,11 @@ internal fun Route.payrollRoutes() {
                         (componentType == "ROAD" && amount <= 0.0) ||
                         (ratePerHour != null && (!ratePerHour.isFinite() || ratePerHour < 0.0)) ||
                         (ratePerUnit != null && (!ratePerUnit.isFinite() || ratePerUnit < 0.0)) ||
+                        (componentType == "PIECE" && source[SalaryComponentsTable.pieceUnit].uppercase() == "DAY" &&
+                            (amount < 1.0 || amount % 1.0 != 0.0)) ||
+                        (componentType == "PIECE" && source[SalaryComponentsTable.pieceUnit].uppercase() == "FIXED" && amount <= 0.0) ||
                         (componentType == "HOURLY" &&
-                            workType?.uppercase() !in setOf("SHOREMONTAGE_RF", "SHOREMONTAGE_RB", "PRODUCTION"))
+                            (workType.isNullOrBlank() || workType.uppercase() !in setOf("SHOREMONTAGE_RF", "SHOREMONTAGE_RB", "PRODUCTION")))
                     if (invalidValues) {
                         return@transaction ApplyComponentsResult(emptyList(), emptyList(), "invalid_values")
                     }
