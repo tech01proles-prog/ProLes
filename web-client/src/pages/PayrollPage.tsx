@@ -40,6 +40,15 @@ function SalaryTypeIcon({ type, className = 'h-6 w-6' }: { type: SalaryComponent
 type EmployeeBalanceTransaction = { id: string; transactionType: string; amount: number; comment: string; createdByName: string; createdAt: number };
 type EmployeeBalance = { userId: string; balance: number; transactions: EmployeeBalanceTransaction[] };
 
+type ApplyEmployeeSettings = {
+  selected: boolean;
+  amount: string;
+  ratePerHour: string;
+  ratePerUnit: string;
+  commentFilter: string;
+  workType: 'SHOREMONTAGE_RF' | 'SHOREMONTAGE_RB' | 'PRODUCTION';
+};
+
 export function PayrollPage() {
   const [user, setUser] = useState<UserDto | null>(null);
   const [tab, setTab] = useState<'my' | 'all'>('my');
@@ -77,6 +86,9 @@ export function PayrollPage() {
   const [showForm, setShowForm] = useState(false);
   const [editingComponentId, setEditingComponentId] = useState<string | null>(null);
   const [editingForUserId, setEditingForUserId] = useState<string | null>(null);
+  const [applyingComponent, setApplyingComponent] = useState<SalaryComponentDto | null>(null);
+  const [applyEmployeeSettings, setApplyEmployeeSettings] = useState<Record<string, ApplyEmployeeSettings>>({});
+  const [applying, setApplying] = useState(false);
   const [form, setForm] = useState({
     type: 'HOURLY' as keyof typeof COMPONENT_TYPES,
     amount: '',
@@ -435,6 +447,110 @@ export function PayrollPage() {
       renew: component.renew,
     });
     setShowForm(true);
+  };
+
+  const openApplyTo = (component: SalaryComponentDto) => {
+    const targets = allUsers.filter((employee) => employee.id !== component.userId);
+    const initial: Record<string, ApplyEmployeeSettings> = {};
+    targets.forEach((employee) => {
+      initial[employee.id] = {
+        selected: false,
+        amount: component.amount.toString(),
+        ratePerHour: component.ratePerHour?.toString() || '',
+        ratePerUnit: component.ratePerUnit?.toString() || '',
+        commentFilter: component.commentFilter || '',
+        workType: component.workType || 'PRODUCTION',
+      };
+    });
+    setApplyEmployeeSettings(initial);
+    setApplyingComponent(component);
+  };
+
+  const updateApplyEmployee = (employeeId: string, patch: Partial<ApplyEmployeeSettings>) => {
+    setApplyEmployeeSettings((current) => ({
+      ...current,
+      [employeeId]: { ...current[employeeId], ...patch },
+    }));
+  };
+
+  const handleApplyComponent = async () => {
+    if (!applyingComponent || !can('payroll', 'create')) return;
+    const selected = Object.entries(applyEmployeeSettings).filter(([, settings]) => settings.selected);
+    if (selected.length === 0) {
+      addToast('Выберите сотрудников для применения компонента', 'error');
+      return;
+    }
+
+    const toNumberOrNull = (value: string) => value.trim() === '' ? null : Number(value);
+    const employees = selected.map(([userId, settings]) => ({
+      userId,
+      amount: toNumberOrNull(settings.amount),
+      ratePerHour: toNumberOrNull(settings.ratePerHour),
+      ratePerUnit: toNumberOrNull(settings.ratePerUnit),
+      commentFilter: settings.commentFilter,
+      workType: applyingComponent.type === 'HOURLY' ? settings.workType : null,
+    }));
+
+    const invalidNumber = employees.some((employee) =>
+      [employee.amount, employee.ratePerHour, employee.ratePerUnit]
+        .some((value) => value !== null && (!Number.isFinite(value) || value < 0))
+    );
+    if (invalidNumber) {
+      addToast('Проверьте ставки: они должны быть неотрицательными числами', 'error');
+      return;
+    }
+    if (applyingComponent.type === 'ROAD' && employees.some((employee) => employee.amount === null || employee.amount <= 0)) {
+      addToast('Для компонента «Дорога» у каждого сотрудника должна быть указана положительная сумма за день', 'error');
+      return;
+    }
+    if (applyingComponent.type === 'HOURLY' && employees.some((employee) => employee.ratePerHour === null || employee.ratePerHour <= 0)) {
+      addToast('Для почасового компонента у каждого сотрудника должна быть указана положительная ставка', 'error');
+      return;
+    }
+
+    setApplying(true);
+    const payload = {
+      sourceComponentId: applyingComponent.id,
+      employees,
+      allowDuplicates: false,
+    };
+    try {
+      let response;
+      try {
+        response = await api.post<{ createdIds: string[] }>('/payroll/components/apply-to', payload);
+      } catch (requestError) {
+        const errorResponse = (requestError as {
+          response?: { status?: number; data?: { code?: string; message?: string; employeeIds?: string[] } };
+        }).response;
+        if (errorResponse?.status !== 409 || errorResponse.data?.code !== 'duplicate_component') {
+          throw requestError;
+        }
+        const duplicateNames = (errorResponse.data.employeeIds || [])
+          .map((id) => allUsers.find((employee) => employee.id === id)?.name)
+          .filter(Boolean);
+        const prompt = [
+          errorResponse.data.message || 'У некоторых сотрудников такой компонент уже есть.',
+          duplicateNames.length ? `\\n\\nДубликаты: ${duplicateNames.join(', ')}` : '',
+          '\\n\\nВсё равно добавить новый компонент?',
+        ].join('');
+        if (!window.confirm(prompt)) return;
+        response = await api.post<{ createdIds: string[] }>('/payroll/components/apply-to', {
+          ...payload,
+          allowDuplicates: true,
+        });
+      }
+
+      setApplyingComponent(null);
+      setApplyEmployeeSettings({});
+      await loadAdminData();
+      if (selectedEmployeeId) await loadEmployeeComponents(selectedEmployeeId, exportPeriod.year, exportPeriod.month);
+      addToast(`Компонент применён к сотрудникам: ${response.data.createdIds.length}`, 'success');
+    } catch (error) {
+      console.error('Failed to apply salary component:', error);
+      addToast('Не удалось применить компонент к сотрудникам', 'error');
+    } finally {
+      setApplying(false);
+    }
   };
 
   const handleDeleteComponent = async (component: SalaryComponentDto) => {
