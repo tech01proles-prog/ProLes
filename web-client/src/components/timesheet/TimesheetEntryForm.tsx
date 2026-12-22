@@ -14,6 +14,8 @@ export interface TimesheetEntryFormValue {
   hours: string;
   description: string;
   country: string;
+  workType: 'SHOREMONTAGE' | 'PRODUCTION';
+  isRoad: boolean;
 }
 
 interface TimesheetEntryFormProps {
@@ -33,6 +35,8 @@ const EMPTY_VALUE: TimesheetEntryFormValue = {
   hours: '',
   description: '',
   country: 'BY',
+  workType: 'PRODUCTION',
+  isRoad: false,
 };
 
 const FIELD_CLASS_NAME = [
@@ -164,6 +168,33 @@ export function TimesheetEntryForm({
             className={FIELD_CLASS_NAME}
             disabled={submitting}
           />
+        </label>
+
+        <label>
+          <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">Вид работы</span>
+          <select
+            value={value.workType}
+            onChange={(event) => updateField('workType', event.target.value)}
+            className={FIELD_CLASS_NAME}
+            disabled={submitting}
+          >
+            <option value="SHOREMONTAGE">Шефмонтаж</option>
+            <option value="PRODUCTION">Производство</option>
+          </select>
+        </label>
+
+        <label className="flex items-center gap-3 rounded-xl border border-slate-200 px-3.5 py-3 dark:border-slate-700">
+          <input
+            type="checkbox"
+            checked={value.isRoad}
+            onChange={(event) => setValue((current) => ({ ...current, isRoad: event.target.checked }))}
+            disabled={submitting}
+            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+          />
+          <span>
+            <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Дорога</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">Начислить дневную ставку дороги за эту дату</span>
+          </span>
         </label>
 
         <label className="sm:col-span-2">
