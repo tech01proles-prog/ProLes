@@ -8,6 +8,8 @@ export interface TimesheetEntryCardModel {
   taskName?: string;
   description?: string;
   hours: number;
+  workType?: 'SHOREMONTAGE' | 'PRODUCTION' | null;
+  isRoad?: boolean;
   approved?: boolean;
 }
 
