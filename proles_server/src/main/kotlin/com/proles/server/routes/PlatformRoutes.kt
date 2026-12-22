@@ -1258,6 +1258,8 @@ private fun calculateBalance(rows: List<ResultRow>): Double {
         when (row[EmployeeBalanceTransactionsTable.transactionType]) {
             "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
             "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+            // Legacy RESET records store their signed balance adjustment.
+            "RESET" -> amount
             "REVERSAL" -> {
                 val original = row[EmployeeBalanceTransactionsTable.reversedTransactionId]
                     ?.let { rowsById[it] }
