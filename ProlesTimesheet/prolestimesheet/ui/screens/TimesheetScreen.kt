@@ -146,6 +146,8 @@ fun TimesheetScreen(
     var showSubprojectDropdown by remember { mutableStateOf(false) }
     var hours by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
+    var workType by remember { mutableStateOf("PRODUCTION") }
+    var isRoad by remember { mutableStateOf(false) }
     var totalH by remember { mutableStateOf("") }
     var showProjectDropdown by remember { mutableStateOf(false) }
     var showHoursDialog by remember { mutableStateOf(false) }
@@ -172,6 +174,8 @@ fun TimesheetScreen(
         showSubprojectDropdown = false
         hours = ""
         comment = ""
+        workType = "PRODUCTION"
+        isRoad = false
         totalH = ""
     }
 
@@ -631,6 +635,28 @@ fun TimesheetScreen(
                         singleLine = true
                     )
 
+                    Text("Вид работы", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = workType == "SHOREMONTAGE",
+                            onClick = { workType = "SHOREMONTAGE" },
+                            label = { Text("Шефмонтаж") }
+                        )
+                        FilterChip(
+                            selected = workType == "PRODUCTION",
+                            onClick = { workType = "PRODUCTION" },
+                            label = { Text("Производство") }
+                        )
+                    }
+                    FilterChip(
+                        selected = isRoad,
+                        onClick = { isRoad = !isRoad },
+                        label = { Text("Дорога") },
+                        leadingIcon = if (isRoad) {
+                            { Icon(Icons.Default.CheckCircle, contentDescription = null) }
+                        } else null
+                    )
+
                     OutlinedTextField(
                         value = comment,
                         onValueChange = { comment = it },
@@ -654,7 +680,9 @@ fun TimesheetScreen(
                                 viewModel.getWorkCountry(selectedDate),
                                 comment,
                                 selectedSubprojectId,
-                                selectedSubprojectName
+                                selectedSubprojectName,
+                                workType,
+                                isRoad
                             )
                             if (result is TimesheetViewModel.AddEntryResult.Error) {
                                 Toast.makeText(context, "❌ ${result.message}", Toast.LENGTH_LONG).show()
