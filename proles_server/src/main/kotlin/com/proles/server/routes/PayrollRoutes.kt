@@ -934,6 +934,26 @@ internal fun Route.payrollRoutes() {
                 return@put call.respond(HttpStatusCode.BadRequest, "Component does not belong to selected month")
             }
 
+            if (!body.allowDuplicate && transaction {
+                    hasDuplicateSalaryComponent(
+                        userId = userId,
+                        type = body.type,
+                        projectId = projectId,
+                        subprojectId = subprojectId,
+                        year = periodYear,
+                        month = periodMonth,
+                        excludedComponentId = componentId
+                    )
+                }) {
+                return@put call.respond(
+                    HttpStatusCode.Conflict,
+                    mapOf(
+                        "code" to "duplicate_component",
+                        "message" to "Такой компонент уже есть. Всё равно добавить новый компонент?"
+                    )
+                )
+            }
+
             val savedId = transaction {
                 val existing = SalaryComponentsTable.selectAll()
                     .where { SalaryComponentsTable.id eq componentId }
