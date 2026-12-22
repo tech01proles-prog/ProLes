@@ -247,6 +247,8 @@ private fun currentEmployeeBalance(userId: UUID): Double {
         when (row[EmployeeBalanceTransactionsTable.transactionType]) {
             "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
             "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+            // Legacy RESET rows already store the signed adjustment amount.
+            "RESET" -> amount
             "REVERSAL" -> {
                 val original = row[EmployeeBalanceTransactionsTable.reversedTransactionId]
                     ?.let { rowsById[it] }
@@ -368,8 +370,13 @@ internal fun Route.payrollRoutes() {
             if (!call.checkPermission(Permission.PAYROLL, "view")) return@get
             val userId = runCatching { UUID.fromString(call.parameters["userId"]) }.getOrNull() ?: return@get call.respond(HttpStatusCode.BadRequest, "Invalid userId")
             val result = transaction {
-                val transactions = EmployeeBalanceTransactionsTable.selectAll().where { EmployeeBalanceTransactionsTable.userId eq userId }.orderBy(EmployeeBalanceTransactionsTable.createdAt to SortOrder.DESC).map(::balanceTransactionDto)
-                PayrollBalanceSummaryDto(userId.toString(), transactions.sumOf { it.amount }, transactions)
+                val rows = EmployeeBalanceTransactionsTable.selectAll()
+                    .where { EmployeeBalanceTransactionsTable.userId eq userId }
+                    .toList()
+                val transactions = rows
+                    .sortedByDescending { it[EmployeeBalanceTransactionsTable.createdAt] }
+                    .map(::balanceTransactionDto)
+                PayrollBalanceSummaryDto(userId.toString(), currentEmployeeBalance(userId), transactions)
             }
             call.respond(HttpStatusCode.OK, result)
         }
@@ -387,21 +394,20 @@ internal fun Route.payrollRoutes() {
             // Preserve the full audit trail: insert one adjustment for the exact current balance.
             // A second click is harmless because the transaction becomes a no-op once balance is zero.
             transaction {
-                val currentBalance = EmployeeBalanceTransactionsTable
-                    .selectAll()
-                    .where { EmployeeBalanceTransactionsTable.userId eq userId }
-                    .toList()
-                    .fold(BigDecimal.ZERO) { total, row ->
-                        total.add(row[EmployeeBalanceTransactionsTable.amount])
-                    }
+                val currentBalance = currentEmployeeBalance(userId).toBigDecimal()
+                val roundedBalance = currentBalance.setScale(2, java.math.RoundingMode.HALF_UP)
 
-                if (currentBalance.compareTo(BigDecimal.ZERO) != 0) {
+                if (roundedBalance.compareTo(BigDecimal.ZERO) != 0) {
                     EmployeeBalanceTransactionsTable.insert {
                         it[id] = UUID.randomUUID()
                         it[EmployeeBalanceTransactionsTable.userId] = userId
                         it[salaryRecordId] = null
-                        it[transactionType] = "RESET"
-                        it[amount] = currentBalance.negate()
+                        it[transactionType] = if (roundedBalance.signum() > 0) {
+                            "ADJUSTMENT_DECREASE"
+                        } else {
+                            "ADJUSTMENT_INCREASE"
+                        }
+                        it[amount] = roundedBalance.abs()
                         it[comment] = "Обнуление баланса удержаний"
                         it[createdBy] = session.userId
                         it[createdAt] = System.currentTimeMillis()
