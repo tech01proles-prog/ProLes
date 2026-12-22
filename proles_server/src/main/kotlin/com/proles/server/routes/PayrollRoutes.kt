@@ -77,6 +77,22 @@ data class ApplySalaryComponentEmployee(
 )
 
 @Serializable
+data class DuplicateSalaryComponentApplyResponse(
+    val code: String,
+    val message: String,
+    val employeeIds: List<String>
+)
+
+private data class PreparedSalaryComponentCopy(
+    val userId: UUID,
+    val amount: Double,
+    val ratePerHour: Double?,
+    val ratePerUnit: Double?,
+    val commentFilter: String,
+    val workType: String?
+)
+
+@Serializable
 data class CalculateSalaryRequest(
     val userId: String,
     val year: Int,
@@ -675,8 +691,7 @@ internal fun Route.payrollRoutes() {
                     return@transaction ApplyComponentsResult(emptyList(), duplicateIds, "duplicates")
                 }
 
-                val createdIds = requestedEmployees.map { (userId, overrides, _) ->
-                    val componentId = UUID.randomUUID()
+                val preparedCopies = requestedEmployees.map { (userId, overrides, _) ->
                     val amount = overrides.amount ?: source[SalaryComponentsTable.amount]
                     val ratePerHour = overrides.ratePerHour ?: source[SalaryComponentsTable.ratePerHour]
                     val ratePerUnit = overrides.ratePerUnit ?: source[SalaryComponentsTable.ratePerUnit]
@@ -684,34 +699,48 @@ internal fun Route.payrollRoutes() {
                     val workType = overrides.workType?.uppercase()
                         ?: source[SalaryComponentsTable.workType]
 
-                    if (!amount.isFinite() || amount < 0.0 ||
+                    val invalidValues = !amount.isFinite() || amount < 0.0 ||
+                        (componentType == "ROAD" && amount <= 0.0) ||
                         (ratePerHour != null && (!ratePerHour.isFinite() || ratePerHour < 0.0)) ||
-                        (ratePerUnit != null && (!ratePerUnit.isFinite() || ratePerUnit < 0.0))
-                    ) {
-                        throw IllegalArgumentException("Invalid component values")
+                        (ratePerUnit != null && (!ratePerUnit.isFinite() || ratePerUnit < 0.0)) ||
+                        (componentType == "HOURLY" &&
+                            workType?.uppercase() !in setOf("SHOREMONTAGE_RF", "SHOREMONTAGE_RB", "PRODUCTION"))
+                    if (invalidValues) {
+                        return@transaction ApplyComponentsResult(emptyList(), emptyList(), "invalid_values")
                     }
 
+                    PreparedSalaryComponentCopy(
+                        userId = userId,
+                        amount = amount,
+                        ratePerHour = ratePerHour,
+                        ratePerUnit = ratePerUnit,
+                        commentFilter = commentFilter,
+                        workType = workType
+                    )
+                }
+
+                val createdIds = preparedCopies.map { prepared ->
+                    val componentId = UUID.randomUUID()
                     SalaryComponentsTable.insert {
                         it[SalaryComponentsTable.id] = componentId
-                        it[SalaryComponentsTable.userId] = userId
+                        it[SalaryComponentsTable.userId] = prepared.userId
                         it[SalaryComponentsTable.type] = componentType
-                        it[SalaryComponentsTable.amount] = amount
+                        it[SalaryComponentsTable.amount] = prepared.amount
                         it[SalaryComponentsTable.projectId] = projectId
                         it[SalaryComponentsTable.subprojectId] = subprojectId
-                        it[SalaryComponentsTable.ratePerHour] = ratePerHour
-                        it[SalaryComponentsTable.ratePerUnit] = ratePerUnit
+                        it[SalaryComponentsTable.ratePerHour] = prepared.ratePerHour
+                        it[SalaryComponentsTable.ratePerUnit] = prepared.ratePerUnit
                         it[SalaryComponentsTable.description] = source[SalaryComponentsTable.description]
                         it[SalaryComponentsTable.commentFilter] =
-                            if (componentType == "HOURLY" || componentType == "PIECE") commentFilter.trim() else ""
+                            if (componentType == "HOURLY" || componentType == "PIECE") prepared.commentFilter.trim() else ""
                         it[SalaryComponentsTable.workType] =
-                            if (componentType == "HOURLY") workType else null
+                            if (componentType == "HOURLY") prepared.workType else null
                         it[SalaryComponentsTable.pieceUnit] = source[SalaryComponentsTable.pieceUnit]
                         it[SalaryComponentsTable.effectiveFrom] = source[SalaryComponentsTable.effectiveFrom]
                         it[SalaryComponentsTable.effectiveTo] = source[SalaryComponentsTable.effectiveTo]
                         it[SalaryComponentsTable.periodYear] = sourceYear
                         it[SalaryComponentsTable.periodMonth] = sourceMonth
-                        // A shared sourceComponentId has a unique index per month, so each
-                        // employee copy is an independent component root.
+                        // A copied component is an independent row for the target employee.
                         it[SalaryComponentsTable.sourceComponentId] = null
                         it[SalaryComponentsTable.renew] = source[SalaryComponentsTable.renew]
                         it[SalaryComponentsTable.isActive] = true
@@ -725,14 +754,15 @@ internal fun Route.payrollRoutes() {
             when (result.state) {
                 "duplicates" -> return@post call.respond(
                     HttpStatusCode.Conflict,
-                    mapOf(
-                        "code" to "duplicate_component",
-                        "message" to "У некоторых сотрудников такой компонент уже есть. Всё равно добавить новый компонент?",
-                        "employeeIds" to result.duplicateEmployeeIds
+                    DuplicateSalaryComponentApplyResponse(
+                        code = "duplicate_component",
+                        message = "У некоторых сотрудников такой компонент уже есть. Всё равно добавить новый компонент?",
+                        employeeIds = result.duplicateEmployeeIds
                     )
                 )
                 "employee_not_found" -> return@post call.respond(HttpStatusCode.BadRequest, "Один или несколько сотрудников не найдены")
                 "invalid_period" -> return@post call.respond(HttpStatusCode.BadRequest, "Invalid component period")
+                "invalid_values" -> return@post call.respond(HttpStatusCode.BadRequest, "Проверьте ставки и вид работы компонентов")
             }
 
             call.respond(HttpStatusCode.Created, mapOf("createdIds" to result.createdIds))
