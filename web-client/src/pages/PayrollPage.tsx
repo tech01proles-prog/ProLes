@@ -650,6 +650,168 @@ export function PayrollPage() {
         <p className="text-sm text-slate-500 mt-1">Расчёт, компоненты и история выплат</p>
       </div>
 
+      {applyingComponent && createPortal(
+        <div className="proles-modal-backdrop" onClick={() => !applying && setApplyingComponent(null)}>
+          <div className="proles-modal" onClick={(event) => event.stopPropagation()} style={{ maxWidth: '64rem' }}>
+            <div className="proles-modal-header">
+              <div className="proles-modal-title">
+                <div className="proles-modal-icon">👥</div>
+                <div>
+                  <div>Применить компонент к сотрудникам</div>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 500, opacity: 0.85, marginTop: 2 }}>
+                    {COMPONENT_TYPES[applyingComponent.type].label} · настройки можно изменить для каждого сотрудника
+                  </div>
+                </div>
+              </div>
+              <button onClick={() => setApplyingComponent(null)} className="proles-modal-close" disabled={applying}>✕</button>
+            </div>
+            <div className="proles-modal-body space-y-3">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-sm text-indigo-900">
+                <div className="font-semibold">
+                  Проект: {applyingComponent.projectId ? allProjects.find((project) => project.id === applyingComponent.projectId)?.name || 'Проект' : 'Без проекта'}
+                  {applyingComponent.subprojectName ? ` · Подпроект: ${applyingComponent.subprojectName}` : ' · Без подпроекта'}
+                </div>
+                <div className="mt-1 text-xs text-indigo-700">
+                  Проект и подпроект копируются без изменений. Для каждого сотрудника можно настроить только ставку, фильтры и вид работы.
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                  Сотрудники ({Object.values(applyEmployeeSettings).filter((settings) => settings.selected).length} выбрано)
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allSelected = Object.values(applyEmployeeSettings).every((settings) => settings.selected);
+                    setApplyEmployeeSettings((current) => Object.fromEntries(
+                      Object.entries(current).map(([employeeId, settings]) => [employeeId, { ...settings, selected: !allSelected }])
+                    ));
+                  }}
+                  className="text-xs font-semibold text-indigo-700 hover:text-indigo-900"
+                  disabled={applying || Object.keys(applyEmployeeSettings).length === 0}
+                >
+                  {Object.values(applyEmployeeSettings).every((settings) => settings.selected) ? 'Снять выбор' : 'Выбрать всех'}
+                </button>
+              </div>
+
+              <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+                {allUsers.filter((employee) => employee.id !== applyingComponent.userId).map((employee) => {
+                  const settings = applyEmployeeSettings[employee.id];
+                  if (!settings) return null;
+                  const needsFilter = applyingComponent.type === 'HOURLY' ||
+                    (applyingComponent.type === 'PIECE' && applyingComponent.pieceUnit !== 'FIXED');
+                  return (
+                    <div key={employee.id} className={`rounded-xl border p-3 ${settings.selected ? 'border-indigo-300 bg-indigo-50/40 dark:border-indigo-700 dark:bg-indigo-950/20' : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900'}`}>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={settings.selected}
+                          disabled={applying}
+                          onChange={(event) => updateApplyEmployee(employee.id, { selected: event.target.checked })}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                          {employee.name || `${employee.lastName} ${employee.firstName}`}
+                        </span>
+                        {employee.position && <span className="text-xs text-slate-500">{employee.position}</span>}
+                      </label>
+
+                      {settings.selected && (
+                        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                          {applyingComponent.type !== 'HOURLY' && (
+                            <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                              {applyingComponent.type === 'ROAD' ? 'Сумма за день' : applyingComponent.type === 'PIECE' && applyingComponent.pieceUnit === 'DAY' ? 'Количество дней' : applyingComponent.type === 'PIECE' && applyingComponent.pieceUnit !== 'FIXED' ? 'Количество единиц' : 'Сумма'}
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={settings.amount}
+                                disabled={applying}
+                                onChange={(event) => updateApplyEmployee(employee.id, { amount: event.target.value })}
+                                className="input mt-1 w-full"
+                              />
+                            </label>
+                          )}
+                          {applyingComponent.type === 'HOURLY' && (
+                            <>
+                              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                Ставка за час
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="0.01"
+                                  value={settings.ratePerHour}
+                                  disabled={applying}
+                                  onChange={(event) => updateApplyEmployee(employee.id, { ratePerHour: event.target.value })}
+                                  className="input mt-1 w-full"
+                                />
+                              </label>
+                              <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                Вид работы
+                                <select
+                                  value={settings.workType}
+                                  disabled={applying}
+                                  onChange={(event) => updateApplyEmployee(employee.id, { workType: event.target.value as ApplyEmployeeSettings['workType'] })}
+                                  className="input mt-1 w-full bg-white dark:bg-slate-900"
+                                >
+                                  <option value="SHOREMONTAGE_RF">Шефмонтаж РФ</option>
+                                  <option value="SHOREMONTAGE_RB">Шефмонтаж РБ</option>
+                                  <option value="PRODUCTION">Производство</option>
+                                </select>
+                              </label>
+                            </>
+                          )}
+                          {applyingComponent.type === 'PIECE' && applyingComponent.pieceUnit !== 'FIXED' && (
+                            <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                              Ставка за {applyingComponent.pieceUnit === 'DAY' ? 'день' : 'единицу'}
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={settings.ratePerUnit}
+                                disabled={applying}
+                                onChange={(event) => updateApplyEmployee(employee.id, { ratePerUnit: event.target.value })}
+                                className="input mt-1 w-full"
+                              />
+                            </label>
+                          )}
+                          {needsFilter && (
+                            <label className="text-xs font-medium text-slate-600 dark:text-slate-300 sm:col-span-2 lg:col-span-3">
+                              Фильтр по комментарию
+                              <input
+                                type="text"
+                                value={settings.commentFilter}
+                                disabled={applying}
+                                onChange={(event) => updateApplyEmployee(employee.id, { commentFilter: event.target.value })}
+                                className="input mt-1 w-full"
+                                placeholder="Ключевые слова через запятую"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {allUsers.filter((employee) => employee.id !== applyingComponent.userId).length === 0 && (
+                  <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500">
+                    Нет других сотрудников для применения компонента.
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="proles-modal-footer">
+              <button type="button" onClick={() => setApplyingComponent(null)} disabled={applying} className="proles-btn-cancel">Отмена</button>
+              <button type="button" onClick={() => void handleApplyComponent()} disabled={applying || !Object.values(applyEmployeeSettings).some((settings) => settings.selected)} className="proles-btn-save">
+                {applying ? '⏳ Применение…' : 'Применить выбранным'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
       {/* 🌲 PROLES MODAL: Компонент зарплаты — общий для вкладок */}
             {showForm && (can('payroll', 'create') || can('payroll', 'edit')) && createPortal(
               <div className="proles-modal-backdrop" onClick={() => setShowForm(false)}>
@@ -1157,8 +1319,9 @@ export function PayrollPage() {
                               <div className="flex items-start justify-between gap-2">
                                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${cfg?.color || 'bg-slate-100 text-slate-700 border-slate-200'}`}>{cfg?.label || c.type}</span>
                                 <div className="flex gap-1">
+                                  {can('payroll', 'create') && <button onClick={() => openApplyTo(c)} className="text-indigo-600 hover:text-indigo-800 text-[11px] font-semibold" title="Применить этот компонент к другим сотрудникам">Применить к</button>}
                                   {can('payroll', 'edit') && <button onClick={() => handleEditComponent(c)} className="text-blue-500 hover:text-blue-700 text-sm" title="Редактировать">✏️</button>}
-                                  {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
+                                  {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>
                                 </div>
                               </div>
                               <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
