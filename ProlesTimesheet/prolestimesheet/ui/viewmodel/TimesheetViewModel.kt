@@ -398,10 +398,15 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
                 it.isRoad == isRoad
         }
 
-        // 🔥 КРИТИЧНО: создаём entry для отправки на сервер
-        // Сервер сам суммирует: existing.hours + entry.hours (в PUT /entries)
-        // Поэтому отправляем ДЕЛЬТУ (новые часы), а не итоговую сумму
-        val entryForServer = existingEntry?.copy(hours = hours, workType = workType, isRoad = isRoad) ?: TimeEntry(
+        // PUT /entries сохраняет полное значение часов, поэтому отправляем итог,
+        // а не дельту. Разные виды работы и «Дорога» имеют отдельные записи.
+        val totalEntryHours = (existingEntry?.hours ?: 0f) + hours
+        val entryForServer = existingEntry?.copy(
+            hours = totalEntryHours,
+            workType = workType,
+            isRoad = isRoad,
+            comment = comment
+        ) ?: TimeEntry(
             id = UUID.randomUUID().toString(),
             userId = currentUser.id,
             projectId = projectId,
@@ -418,8 +423,8 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
 
         // 🔥 НЕМЕДЛЕННОЕ оптимистичное обновление UI (синхронно, до launch)
         // В UI показываем СУММУ (existing + new), а не дельту
-        repository.updateEntriesOptimistic(existingEntry, hours, entryForServer)
-        Log.d("ViewModel", "✅ UI updated: existing=${existingEntry?.hours ?: 0} + $hours, entry.id=${entryForServer.id.take(8)}")
+        repository.updateEntriesOptimistic(existingEntry, entryForServer)
+        Log.d("ViewModel", "✅ UI updated: total=${entryForServer.hours}, entry.id=${entryForServer.id.take(8)}")
 
         // 🔥 В ФОНЕ: синхронизация с сервером через SyncQueue
         viewModelScope.launch {
