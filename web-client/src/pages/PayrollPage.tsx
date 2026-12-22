@@ -1763,7 +1763,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
     Math.abs(snapshot.fixed) > 0.005 ? `Фикс ${formatMoney(snapshot.fixed)}` : null,
     Math.abs(snapshot.hourly) > 0.005 ? `Часы ${formatMoney(snapshot.hourly)}` : null,
     Math.abs(snapshot.piece) > 0.005 ? `Сдельная ${formatMoney(snapshot.piece)}` : null,
-    Math.abs(snapshot.road || 0) > 0.005 ? `Дорога ${formatMoney(snapshot.road)}` : null,
+    Math.abs(snapshot.road || 0) > 0.005 ? `Дорога ${formatMoney(snapshot.road || 0)}` : null,
     Math.abs(snapshot.bonus) > 0.005 ? `Бонус ${formatMoney(snapshot.bonus)}` : null,
     Math.abs(snapshot.penalty || 0) > 0.005 ? `Штраф −${formatMoney(snapshot.penalty)}` : null,
     Math.abs(snapshot.withholding || 0) > 0.005 ? `Удержано −${formatMoney(snapshot.withholding)}` : null,
