@@ -992,7 +992,7 @@ internal fun Route.payrollRoutes() {
             }
 
             val breakdown = com.proles.server.services.SalaryCalculator.calculate(userId, body.year, body.month)
-            val gross = breakdown.fixed + breakdown.piece + breakdown.hourly + breakdown.bonus
+            val gross = breakdown.fixed + breakdown.piece + breakdown.road + breakdown.hourly + breakdown.bonus
             val availableBalance = transaction { currentEmployeeBalance(userId) }
             val repayment = body.withholdingRepaymentAmount.coerceAtMost(availableBalance.coerceAtLeast(0.0))
             val total = (gross - breakdown.penalty - body.withholdingAmount + repayment).coerceAtLeast(0.0)
@@ -1019,6 +1019,7 @@ internal fun Route.payrollRoutes() {
                         it[periodMonth] = body.month
                         it[fixedAmount] = breakdown.fixed
                         it[pieceAmount] = breakdown.piece
+                        it[roadAmount] = breakdown.road
                         it[hourlyAmount] = breakdown.hourly
                         it[bonusAmount] = breakdown.bonus
                         it[penaltyAmount] = breakdown.penalty
@@ -1040,6 +1041,7 @@ internal fun Route.payrollRoutes() {
                     }) {
                         it[fixedAmount] = breakdown.fixed
                         it[pieceAmount] = breakdown.piece
+                        it[roadAmount] = breakdown.road
                         it[hourlyAmount] = breakdown.hourly
                         it[bonusAmount] = breakdown.bonus
                         it[penaltyAmount] = breakdown.penalty
@@ -1054,40 +1056,13 @@ internal fun Route.payrollRoutes() {
                     }
                     if (affected == 0) return@transaction null
 
-                    reverseSalaryBalanceTransactions(
-                        salaryRecordId = recordId,
-                        userId = userId,
-                        createdBy = creatorId,
-                        reason = "Сторнирование перед перерасчётом " +
-                            "${body.month}.${body.year}"
-                    )
+                    // Предварительный расчёт не изменяет фактический баланс удержаний.
                 }
 
-                val now = System.currentTimeMillis()
-                if (body.withholdingAmount > 0.0) EmployeeBalanceTransactionsTable.insert {
-                    it[id] = UUID.randomUUID()
-                    it[EmployeeBalanceTransactionsTable.userId] = userId
-                    it[salaryRecordId] = recordId
-                    it[transactionType] = "WITHHOLDING"
-                    it[amount] = body.withholdingAmount.toBigDecimal()
-                    it[comment] = body.comment.trim().ifBlank { "Удержание за ${body.month}.${body.year}" }
-                    it[createdBy] = creatorId
-                    it[createdAt] = now
-                    it[idempotencyKey] ="salary:$recordId:$now:withholding"
-                }
-                if (repayment > 0.0) EmployeeBalanceTransactionsTable.insert {
-                    it[id] = UUID.randomUUID()
-                    it[EmployeeBalanceTransactionsTable.userId] = userId
-                    it[salaryRecordId] = recordId
-                    it[transactionType] = "REPAYMENT"
-                    it[amount] = repayment.toBigDecimal().negate()
-                    it[comment] = body.comment.trim().ifBlank { "Погашение удержания за ${body.month}.${body.year}" }
-                    it[createdBy] = creatorId
-                    it[createdAt] = now + 1
-                    it[idempotencyKey] = "salary:$recordId:$now:repayment"
-                }
+                // Удержания и погашения остаются в SalaryRecordsTable как предварительные
+                // значения. В реальный ledger они попадут только при статусе paid.
+                val balance = availableBalance
 
-                val balance = currentEmployeeBalance(userId)
                 val employeeName = UsersTable.selectAll()
                     .where { UsersTable.id eq userId }
                     .singleOrNull()
@@ -1106,6 +1081,7 @@ internal fun Route.payrollRoutes() {
                     id = recordId.toString(),
                     fixed = breakdown.fixed,
                     piece = breakdown.piece,
+                    road = breakdown.road,
                     hourly = breakdown.hourly,
                     bonus = breakdown.bonus,
                     penalty = breakdown.penalty,
@@ -1114,7 +1090,7 @@ internal fun Route.payrollRoutes() {
                     adjustmentComment = body.comment.trim(),
                     gross = gross,
                     total = total,
-                    balance = balance,
+                    balance = availableBalance,
                     projectGroups = breakdown.projectGroups,
                     componentBreakdown = breakdown.componentBreakdown,
                     simpleComponents = breakdown.simpleComponents
@@ -1165,6 +1141,7 @@ internal fun Route.payrollRoutes() {
                             month = row[SalaryRecordsTable.periodMonth],
                             fixed = row[SalaryRecordsTable.fixedAmount],
                             piece = row[SalaryRecordsTable.pieceAmount],
+                            road = row[SalaryRecordsTable.roadAmount],
                             hourly = row[SalaryRecordsTable.hourlyAmount],
                             bonus = row[SalaryRecordsTable.bonusAmount],
                             penalty = row[SalaryRecordsTable.penaltyAmount],
@@ -1303,6 +1280,7 @@ internal fun Route.payrollRoutes() {
                         workDays = workDays,
                         fixed = breakdown.fixed,
                         piece = breakdown.piece,
+                        road = breakdown.road,
                         hourly = breakdown.hourly,
                         bonus = breakdown.bonus,
                         salaryTotal = breakdown.total,
