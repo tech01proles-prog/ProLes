@@ -502,6 +502,7 @@ internal fun Route.payrollRoutes() {
                             ratePerUnit = row[SalaryComponentsTable.ratePerUnit],
                             description = row[SalaryComponentsTable.description],
                             commentFilter = row[SalaryComponentsTable.commentFilter],
+                            workType = row[SalaryComponentsTable.workType],
                             pieceUnit = row[SalaryComponentsTable.pieceUnit],
                             effectiveFrom = row[SalaryComponentsTable.effectiveFrom].toString(),
                             effectiveTo = row[SalaryComponentsTable.effectiveTo]?.toString(),
