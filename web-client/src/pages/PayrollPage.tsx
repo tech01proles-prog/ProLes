@@ -14,6 +14,7 @@ const COMPONENT_TYPES = {
   FIXED: { label: 'Фиксированная', description: 'Базовая сумма', color: 'bg-blue-100 text-blue-700 border-blue-200', accent: '#2563eb', soft: '#eff6ff' },
   HOURLY: { label: 'Почасовая', description: 'За каждый отработанный час', color: 'bg-indigo-100 text-indigo-700 border-indigo-200', accent: '#4f46e5', soft: '#eef2ff' },
   PIECE: { label: 'Сдельная', description: 'Фиксированная сумма за проект/подпроект', color: 'bg-orange-100 text-orange-700 border-orange-200', accent: '#ea580c', soft: '#fff7ed' },
+  ROAD: { label: 'Дорога', description: 'Оплата за каждый день с отметкой «Дорога» в табеле', color: 'bg-amber-100 text-amber-800 border-amber-200', accent: '#d97706', soft: '#fffbeb' },
   BONUS: { label: 'Бонус', description: 'Дополнительное начисление', color: 'bg-emerald-100 text-emerald-700 border-emerald-200', accent: '#059669', soft: '#ecfdf5' },
   PENALTY: { label: 'Штраф', description: 'Удержание из начислений', color: 'bg-red-100 text-red-700 border-red-200', accent: '#dc2626', soft: '#fef2f2' },
   MARGIN_PERCENT: { label: 'Процент от маржи', description: 'Доля маржи проекта', color: 'bg-purple-100 text-purple-700 border-purple-200', accent: '#9333ea', soft: '#faf5ff' },
@@ -28,6 +29,7 @@ function SalaryTypeIcon({ type, className = 'h-6 w-6' }: { type: SalaryComponent
       {type === 'FIXED' && <><rect x="3" y="6" width="18" height="14" rx="2" /><path d="M3 10h18M16 14h2" /><path d="M7 4h10" /></>}
       {type === 'HOURLY' && <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>}
       {type === 'PIECE' && <><path d="M3 9.5 12 5l9 4.5-9 4.5-9-4.5Z" /><path d="M3 9.5V18l9 4 9-4V9.5M12 14v8" /><path d="m7.5 7.2 9 4.6" /></>}
+      {type === 'ROAD' && <><path d="M4 19 8 5h8l4 14" /><path d="M12 7v3m0 4v3" /><path d="M5 16h14" /></>}
       {type === 'BONUS' && <><path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-2-5.8L4 11l6-2.2L12 3Z" /><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z" /></>}
       {type === 'PENALTY' && <><path d="M12 3 20 6v5c0 5-3.3 8.1-8 10-4.7-1.9-8-5-8-10V6l8-3Z" /><path d="M12 7v6M12 16.5h.01" /></>}
       {type === 'MARGIN_PERCENT' && <><path d="M4 19V5M4 19h17" /><path d="m7 15 4-4 3 2 5-6" /><circle cx="7" cy="7" r="1.5" /><circle cx="18" cy="7" r="1.5" /></>}
@@ -83,6 +85,7 @@ export function PayrollPage() {
     ratePerHour: '',
     ratePerUnit: '',
     commentFilter: '',
+    workType: 'PRODUCTION' as 'SHOREMONTAGE_RF' | 'SHOREMONTAGE_RB' | 'PRODUCTION',
     pieceUnit: 'FIXED' as 'ENTRY' | 'DAY' | 'FIXED',
     description: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
@@ -293,7 +296,7 @@ export function PayrollPage() {
     setEditingForUserId(targetUserId);
     setForm({
       type: 'HOURLY', amount: '', projectId: '', subprojectId: '',
-      ratePerHour: '', ratePerUnit: '', commentFilter: '', pieceUnit: 'FIXED', description: '',
+      ratePerHour: '', ratePerUnit: '', commentFilter: '', workType: 'PRODUCTION', pieceUnit: 'FIXED', description: '',
       effectiveFrom, effectiveTo: '', periodYear: year, periodMonth: month, renew: false,
     });
     setShowForm(true);
@@ -398,6 +401,7 @@ export function PayrollPage() {
       ratePerHour: component.ratePerHour?.toString() || '',
       ratePerUnit: component.ratePerUnit?.toString() || '',
       commentFilter: component.commentFilter || '',
+      workType: component.workType || 'PRODUCTION',
       pieceUnit: component.pieceUnit || (component.type === 'PIECE' ? 'ENTRY' : 'FIXED'),
       description: component.description,
       effectiveFrom,
@@ -585,9 +589,30 @@ export function PayrollPage() {
                           </div>
                         )}
                         {form.type === 'HOURLY' && (
+                          <>
+                            <div className="proles-input-group">
+                              <label>Вид работы</label>
+                              <select
+                                value={form.workType}
+                                onChange={(e) => setForm({ ...form, workType: e.target.value as typeof form.workType })}
+                                className="input bg-white dark:bg-slate-900"
+                              >
+                                <option value="SHOREMONTAGE_RF">Шефмонтаж РФ</option>
+                                <option value="SHOREMONTAGE_RB">Шефмонтаж РБ</option>
+                                <option value="PRODUCTION">Производство</option>
+                              </select>
+                            </div>
+                            <div className="proles-input-group">
+                              <label>Ставка за час</label>
+                              <input type="number" step="0.01" min="0" placeholder="0.00" value={form.ratePerHour} onChange={(e) => setForm({ ...form, ratePerHour: e.target.value })} className="input" />
+                            </div>
+                          </>
+                        )}
+                        {form.type === 'ROAD' && (
                           <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
-                            <label>Ставка за час</label>
-                            <input type="number" step="0.01" placeholder="0.00" value={form.ratePerHour} onChange={(e) => setForm({ ...form, ratePerHour: e.target.value })} className="input" />
+                            <label>Сумма за день дороги</label>
+                            <input type="number" step="0.01" min="0" placeholder="0.00" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} className="input" />
+                            <p className="text-xs text-slate-500 mt-1">Начисляется один раз за календарный день, если в табеле есть хотя бы одна запись с отметкой «Дорога».</p>
                           </div>
                         )}
                         {form.type === 'PIECE' && form.pieceUnit === 'FIXED' && (
@@ -666,7 +691,7 @@ export function PayrollPage() {
                           <input type="date" min={form.effectiveFrom} value={form.effectiveTo} onChange={(e) => setForm({ ...form, effectiveTo: e.target.value })} className="input" />
                         </div>
                         <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
-                          {form.type === 'HOURLY' ? (
+                          {form.type === 'HOURLY' || form.type === 'ROAD' ? (
                             <p className="text-xs text-indigo-600 dark:text-indigo-400">Почасовая ставка автоматически продлевается каждый месяц.</p>
                           ) : (
                             <label className="flex items-center gap-2">
