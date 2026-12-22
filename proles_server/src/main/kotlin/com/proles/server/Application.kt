@@ -77,10 +77,14 @@ fun Application.module() {
         // and reverse only transactions belonging to salary records that are still unpaid.
         val legacyBalanceRows = EmployeeBalanceTransactionsTable.selectAll().toList()
         legacyBalanceRows
-            .filter {
-                it[EmployeeBalanceTransactionsTable.salaryRecordId] != null &&
-                    it[EmployeeBalanceTransactionsTable.transactionType] == "REPAYMENT" &&
-                    it[EmployeeBalanceTransactionsTable.amount].signum() < 0
+            .filter { row ->
+                val salaryRecordId = row[EmployeeBalanceTransactionsTable.salaryRecordId]?.value
+                val idempotencyKey = row[EmployeeBalanceTransactionsTable.idempotencyKey].orEmpty()
+                salaryRecordId != null &&
+                    idempotencyKey.startsWith("salary:$salaryRecordId:") &&
+                    idempotencyKey.endsWith(":repayment") &&
+                    row[EmployeeBalanceTransactionsTable.transactionType] == "REPAYMENT" &&
+                    row[EmployeeBalanceTransactionsTable.amount].signum() < 0
             }
             .forEach { row ->
                 val transactionId = row[EmployeeBalanceTransactionsTable.id].value
@@ -102,8 +106,13 @@ fun Application.module() {
         balanceRowsAfterNormalize
             .filter { row ->
                 val salaryRecordId = row[EmployeeBalanceTransactionsTable.salaryRecordId]?.value
+                val idempotencyKey = row[EmployeeBalanceTransactionsTable.idempotencyKey].orEmpty()
+                val isOldPreviewOperation = salaryRecordId != null &&
+                    idempotencyKey.startsWith("salary:$salaryRecordId:") &&
+                    (idempotencyKey.endsWith(":withholding") || idempotencyKey.endsWith(":repayment"))
                 salaryRecordId != null &&
                     salaryRecordId in unpaidSalaryIds &&
+                    isOldPreviewOperation &&
                     row[EmployeeBalanceTransactionsTable.transactionType] in setOf("WITHHOLDING", "REPAYMENT") &&
                     row[EmployeeBalanceTransactionsTable.reversedTransactionId] == null &&
                     row[EmployeeBalanceTransactionsTable.id].value !in alreadyReversedIds
