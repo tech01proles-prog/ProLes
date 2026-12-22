@@ -424,7 +424,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
         // 🔥 В ФОНЕ: синхронизация с сервером через SyncQueue
         viewModelScope.launch {
             try {
-                repository.syncEntry(entryForServer)
+                repository.syncEntry(entryForServer, isUpdate = existingEntry != null)
             } catch (e: Exception) {
                 Log.w("ViewModel", "⚠️ Sync failed (queued for later): ${e.message}")
             }
