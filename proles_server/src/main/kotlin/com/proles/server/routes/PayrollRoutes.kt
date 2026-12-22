@@ -36,6 +36,7 @@ data class PayrollExportEmployeeDto(
     val workDays: Int,
     val fixed: Double,
     val piece: Double,
+    val road: Double = 0.0,
     val hourly: Double,
     val bonus: Double,
     val salaryTotal: Double,
