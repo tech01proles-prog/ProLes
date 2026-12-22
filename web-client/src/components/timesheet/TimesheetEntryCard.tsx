@@ -64,6 +64,21 @@ export function TimesheetEntryCard({
             </div>
           </div>
 
+          {(entry.isRoad || entry.workType) && (
+            <div className="mt-2">
+              <span className={entry.isRoad
+                ? "inline-flex rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                : "inline-flex rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300"
+              }>
+                {entry.isRoad
+                  ? 'Дорога'
+                  : entry.workType === 'SHOREMONTAGE'
+                    ? 'Шефмонтаж'
+                    : 'Производство'}
+              </span>
+            </div>
+          )}
+
           {entry.description && (
             <p className="mt-3 line-clamp-2 text-sm leading-5 text-slate-600 dark:text-slate-300">
               {entry.description}
