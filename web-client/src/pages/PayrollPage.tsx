@@ -1005,7 +1005,7 @@ export function PayrollPage() {
                         </div>
                         <div className="proles-input-group" style={{ gridColumn: 'span 2' }}>
                           {form.type === 'HOURLY' || form.type === 'ROAD' ? (
-                            <p className="text-xs text-indigo-600 dark:text-indigo-400">Почасовая ставка автоматически продлевается каждый месяц.</p>
+                            <p className="text-xs text-indigo-600 dark:text-indigo-400">Компонент автоматически продлевается каждый месяц.</p>
                           ) : (
                             <label className="flex items-center gap-2">
                               <input type="checkbox" checked={form.renew} onChange={(e) => setForm({ ...form, renew: e.target.checked })} />
