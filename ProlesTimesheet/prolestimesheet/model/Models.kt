@@ -99,6 +99,8 @@ data class TimeEntry(
     val projectName: String = "",
     val date: LocalDate,
     val hours: Float = 0f,
+    val workType: String? = null,
+    val isRoad: Boolean = false,
     val country: String = "BY",
     val comment: String = "",
     val synced: Boolean = false,
