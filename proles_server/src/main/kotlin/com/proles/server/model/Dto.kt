@@ -238,6 +238,8 @@ data class TimeEntry(
     val projectName: String = "",
     val date: String,
     val hours: Float = 0f,
+    val workType: String? = null,
+    val isRoad: Boolean = false,
     val country: String = "BY",
     val comment: String = "",
     val synced: Boolean = false
@@ -326,6 +328,7 @@ data class SalaryBreakdownResponse(
     val id: String,
     val fixed: Double,
     val piece: Double,
+    val road: Double = 0.0,
     val hourly: Double,
     val bonus: Double,
     val penalty: Double = 0.0,
@@ -361,6 +364,8 @@ data class SalaryComponentDto(
     val sourceComponentId: String? = null,
     val renew: Boolean = false,
     val commentFilter: String = "",
+    val workType: String? = null,
+    val allowDuplicate: Boolean = false,
     val pieceUnit: String = "ENTRY",
     val isActive: Boolean = true
 )
