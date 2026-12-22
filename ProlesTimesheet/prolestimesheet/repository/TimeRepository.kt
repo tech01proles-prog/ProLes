@@ -529,23 +529,9 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
             }
             android.util.Log.d("Repository", "✅ Optimistic UPDATE: ${existingEntry.hours} + $deltaHours = $totalHours")
         } else {
-            // ➕ СОЗДАНИЕ: добавляем новую запись
-            // Проверяем, нет ли уже записи с тем же слотом (userId+projectId+date)
-            val sameSlotIndex = current.indexOfFirst {
-                it.userId == entryForServer.userId &&
-                        it.projectId == entryForServer.projectId &&
-                        it.date == entryForServer.date
-            }
-
-            _entries.value = if (sameSlotIndex >= 0) {
-                // Заменяем запись в том же слоте (суммируем часы)
-                val existing = current[sameSlotIndex]
-                val updated = existing.copy(hours = existing.hours + deltaHours)
-                current.toMutableList().apply { set(sameSlotIndex, updated) }
-            } else {
-                // Добавляем новую запись
-                current + entryForServer
-            }
+            // ➕ СОЗДАНИЕ: другой вид работы или «Дорога» — самостоятельная запись,
+            // даже если проект и дата совпадают с уже существующей записью.
+            _entries.value = current + entryForServer
             android.util.Log.d("Repository", "✅ Optimistic CREATE: $deltaHours hours, entry.id=${entryForServer.id.take(8)}")
         }
     }
@@ -556,15 +542,8 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
      * Здесь только добавляем в очередь для фоновой отправки.
      */
     @OptIn(DelicateCoroutinesApi::class)
-    fun syncEntry(entry: TimeEntry) {
-        // Определяем тип операции: UPDATE если есть существующая запись в том же слоте
-        val isUpdate = _entries.value.any {
-            it.userId == entry.userId &&
-                    it.projectId == entry.projectId &&
-                    it.date == entry.date &&
-                    it.id != entry.id  // Если id отличается — это обновление
-        } || _entries.value.any { it.id == entry.id }
-
+    fun syncEntry(entry: TimeEntry, isUpdate: Boolean) {
+        // Тип операции определяет ViewModel по факту наличия записи до оптимистичного обновления.
         if (isUpdate) {
             SyncQueue.enqueueUpdateEntry(context, entry)
         } else {
