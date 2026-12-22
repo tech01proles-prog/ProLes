@@ -660,11 +660,13 @@ fun TimesheetScreen(
                         FilterChip(
                             selected = workType == "SHOREMONTAGE",
                             onClick = { workType = "SHOREMONTAGE" },
+                            enabled = !isRoad,
                             label = { Text("Шефмонтаж") }
                         )
                         FilterChip(
                             selected = workType == "PRODUCTION",
                             onClick = { workType = "PRODUCTION" },
+                            enabled = !isRoad,
                             label = { Text("Производство") }
                         )
                     }
