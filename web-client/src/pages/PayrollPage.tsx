@@ -49,6 +49,16 @@ type ApplyEmployeeSettings = {
   workType: 'SHOREMONTAGE_RF' | 'SHOREMONTAGE_RB' | 'PRODUCTION';
 };
 
+function getHourlyWorkTypeLabel(workType?: string | null): string {
+  switch (workType) {
+    case 'SHOREMONTAGE_RF': return 'Шефмонтаж РФ';
+    case 'SHOREMONTAGE_RB': return 'Шефмонтаж РБ';
+    case 'SHOREMONTAGE': return 'Шефмонтаж';
+    case 'PRODUCTION': return 'Производство';
+    default: return '';
+  }
+}
+
 export function PayrollPage() {
   const [user, setUser] = useState<UserDto | null>(null);
   const [tab, setTab] = useState<'my' | 'all'>('my');
@@ -1611,10 +1621,16 @@ function SalaryProjectBreakdown({
             ...group.entriesWithoutSubproject.map(entry => ({ ...entry, subprojectName: '' })),
             ...group.subprojects.flatMap(subproject => subproject.entries.map(entry => ({ ...entry, subprojectName: subproject.subprojectName }))),
           ];
-          const aggregated = new Map<string, { subprojectName: string; hours: number; rate: number; amount: number }>();
+          const aggregated = new Map<string, { subprojectName: string; workType: string | null | undefined; hours: number; rate: number; amount: number }>();
           lines.forEach(entry => {
-            const key = entry.subprojectName + '|' + entry.hourlyCost;
-            const current = aggregated.get(key) || { subprojectName: entry.subprojectName, hours: 0, rate: entry.hourlyCost, amount: 0 };
+            const key = entry.subprojectName + '|' + entry.hourlyCost + '|' + (entry.workType || '');
+            const current = aggregated.get(key) || {
+              subprojectName: entry.subprojectName,
+              workType: entry.workType,
+              hours: 0,
+              rate: entry.hourlyCost,
+              amount: 0,
+            };
             current.hours += entry.hours;
             current.amount += entry.amount;
             aggregated.set(key, current);
@@ -1627,8 +1643,11 @@ function SalaryProjectBreakdown({
               </div>
               <div className="mt-2 space-y-1.5">
                 {Array.from(aggregated.values()).map(line => (
-                  <div key={line.subprojectName + line.rate} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-indigo-50/70 px-3 py-2 text-sm">
-                    <span className="text-slate-700">{line.subprojectName ? line.subprojectName + ': ' : ''}{line.hours.toFixed(1)} ч × {formatMoney(line.rate)}/ч</span>
+                  <div key={line.subprojectName + line.rate + (line.workType || '')} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-indigo-50/70 px-3 py-2 text-sm">
+                    <span className="text-slate-700">
+                      {getHourlyWorkTypeLabel(line.workType) ? getHourlyWorkTypeLabel(line.workType) + ' · ' : ''}
+                      {line.subprojectName ? line.subprojectName + ': ' : ''}{line.hours.toFixed(1)} ч × {formatMoney(line.rate)}/ч
+                    </span>
                     <strong className="text-indigo-800">= {formatMoney(line.amount)}</strong>
                   </div>
                 ))}
@@ -1712,16 +1731,18 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
     const grouped = new Map<string, {
       projectName: string;
       subprojectName: string;
+      workType?: string | null;
       hours: number;
       rate: number;
       amount: number;
       comments: Set<string>;
     }>();
     rows.forEach((entry) => {
-      const key = `${entry.subprojectName}|${entry.hourlyCost}`;
+      const key = `${entry.subprojectName}|${entry.hourlyCost}|${entry.workType || ''}`;
       const current = grouped.get(key) || {
         projectName: group.projectName,
         subprojectName: entry.subprojectName,
+        workType: entry.workType,
         hours: 0,
         rate: entry.hourlyCost,
         amount: 0,
@@ -1788,7 +1809,8 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
                   <div className="font-semibold text-slate-800 dark:text-slate-200">
                     {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
                   </div>
-                  <div className="font-medium text-slate-700 dark:text-slate-300">
+                  <div className="font-medium text-indigo-700 dark:text-indigo-300">
+                    {getHourlyWorkTypeLabel(line.workType) ? getHourlyWorkTypeLabel(line.workType) + ' · ' : ''}
                     {line.hours.toFixed(1)} ч × {formatMoney(line.rate)}/ч
                     {line.comments.size > 0 ? ` · ${Array.from(line.comments).slice(0, 2).join('; ')}${line.comments.size > 2 ? '…' : ''}` : ''}
                   </div>
