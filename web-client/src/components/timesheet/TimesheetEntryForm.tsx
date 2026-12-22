@@ -176,7 +176,7 @@ export function TimesheetEntryForm({
             value={value.workType}
             onChange={(event) => updateField('workType', event.target.value)}
             className={FIELD_CLASS_NAME}
-            disabled={submitting}
+            disabled={submitting || value.isRoad}
           >
             <option value="SHOREMONTAGE">Шефмонтаж</option>
             <option value="PRODUCTION">Производство</option>
