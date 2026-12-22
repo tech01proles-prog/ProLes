@@ -514,25 +514,21 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
      */
     fun updateEntriesOptimistic(
         existingEntry: TimeEntry?,
-        deltaHours: Float,
         entryForServer: TimeEntry
     ) {
         val current = _entries.value
 
         if (existingEntry != null) {
-            // 🔄 ОБНОВЛЕНИЕ: суммируем часы в UI
-            val totalHours = existingEntry.hours + deltaHours
-            val updatedEntry = existingEntry.copy(hours = totalHours)
-
+            // PUT /entries сохраняет полное итоговое количество часов.
             _entries.value = current.map {
-                if (it.id == existingEntry.id) updatedEntry else it
+                if (it.id == existingEntry.id) entryForServer else it
             }
-            android.util.Log.d("Repository", "✅ Optimistic UPDATE: ${existingEntry.hours} + $deltaHours = $totalHours")
+            android.util.Log.d("Repository", "✅ Optimistic UPDATE: ${existingEntry.hours} -> ${entryForServer.hours}")
         } else {
-            // ➕ СОЗДАНИЕ: другой вид работы или «Дорога» — самостоятельная запись,
+            // Другой вид работы или «Дорога» — самостоятельная запись,
             // даже если проект и дата совпадают с уже существующей записью.
             _entries.value = current + entryForServer
-            android.util.Log.d("Repository", "✅ Optimistic CREATE: $deltaHours hours, entry.id=${entryForServer.id.take(8)}")
+            android.util.Log.d("Repository", "✅ Optimistic CREATE: ${entryForServer.hours} hours, entry.id=${entryForServer.id.take(8)}")
         }
     }
 
