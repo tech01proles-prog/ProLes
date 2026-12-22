@@ -390,7 +390,12 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
         }
 
         val existingEntry = entries.value.find {
-            it.userId == currentUser.id && it.projectId == projectId && it.subprojectId == subprojectId && it.date == date
+            it.userId == currentUser.id &&
+                it.projectId == projectId &&
+                it.subprojectId == subprojectId &&
+                it.date == date &&
+                it.workType == workType &&
+                it.isRoad == isRoad
         }
 
         // 🔥 КРИТИЧНО: создаём entry для отправки на сервер
