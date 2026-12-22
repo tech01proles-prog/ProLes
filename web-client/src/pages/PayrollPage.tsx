@@ -530,8 +530,8 @@ export function PayrollPage() {
           .filter(Boolean);
         const prompt = [
           errorResponse.data.message || 'У некоторых сотрудников такой компонент уже есть.',
-          duplicateNames.length ? `\\n\\nДубликаты: ${duplicateNames.join(', ')}` : '',
-          '\\n\\nВсё равно добавить новый компонент?',
+          duplicateNames.length ? `\n\nДубликаты: ${duplicateNames.join(', ')}` : '',
+          '\n\nВсё равно добавить новый компонент?',
         ].join('');
         if (!window.confirm(prompt)) return;
         response = await api.post<{ createdIds: string[] }>('/payroll/components/apply-to', {
@@ -1329,7 +1329,7 @@ export function PayrollPage() {
                                 <div className="flex gap-1">
                                   {can('payroll', 'create') && <button onClick={() => openApplyTo(c)} className="text-indigo-600 hover:text-indigo-800 text-[11px] font-semibold" title="Применить этот компонент к другим сотрудникам">Применить к</button>}
                                   {can('payroll', 'edit') && <button onClick={() => handleEditComponent(c)} className="text-blue-500 hover:text-blue-700 text-sm" title="Редактировать">✏️</button>}
-                                  {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>
+                                  {can('payroll', 'delete') && <button onClick={() => handleDeleteComponent(c)} className="text-red-500 hover:text-red-700 text-sm" title="Удалить">🗑</button>}
                                 </div>
                               </div>
                               <div className={c.type === 'PIECE' && c.pieceUnit !== 'FIXED' ? "text-sm font-semibold mt-2" : "text-lg font-bold mt-2"}>{c.type === 'PIECE' && c.pieceUnit !== 'FIXED'
