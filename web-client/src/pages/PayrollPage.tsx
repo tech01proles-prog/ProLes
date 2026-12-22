@@ -373,26 +373,27 @@ export function PayrollPage() {
         isActive: true,
       };
       
-      if (editingComponentId) {
-        // Редактирование существующего компонента
-        await api.put(`/payroll/components/${editingComponentId}`, payload);
-      } else {
-        // При точном совпадении типа, проекта и подпроекта просим явное подтверждение.
-        try {
-          await api.post('/payroll/components', payload);
-        } catch (requestError) {
-          const response = (requestError as {
-            response?: { status?: number; data?: { code?: string; message?: string } };
-          }).response;
-          if (response?.status !== 409 || response.data?.code !== 'duplicate_component') {
-            throw requestError;
-          }
-          const confirmed = window.confirm(
-            response.data.message || 'Такой компонент уже есть. Всё равно добавить новый компонент?'
-          );
-          if (!confirmed) return;
-          await api.post('/payroll/components', { ...payload, allowDuplicate: true });
+      const saveComponent = (allowDuplicate: boolean) => {
+        const confirmedPayload = { ...payload, allowDuplicate };
+        return editingComponentId
+          ? api.put(`/payroll/components/${editingComponentId}`, confirmedPayload)
+          : api.post('/payroll/components', confirmedPayload);
+      };
+
+      try {
+        await saveComponent(false);
+      } catch (requestError) {
+        const response = (requestError as {
+          response?: { status?: number; data?: { code?: string; message?: string } };
+        }).response;
+        if (response?.status !== 409 || response.data?.code !== 'duplicate_component') {
+          throw requestError;
         }
+        const confirmed = window.confirm(
+          response.data.message || 'Такой компонент уже есть. Всё равно добавить новый компонент?'
+        );
+        if (!confirmed) return;
+        await saveComponent(true);
       }
       
       setShowForm(false);
