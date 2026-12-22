@@ -272,6 +272,8 @@ internal fun Route.timeEntryRoutes() {
                         it[projectName] = entry.projectName
                         it[date] = entryDate
                         it[hours] = entry.hours
+                        it[workType] = entry.workType?.takeIf { value -> value in setOf("SHOREMONTAGE", "PRODUCTION") }
+                        it[isRoad] = entry.isRoad
                         it[country] = resolveWorkCountry(userId, entryDate)
                         it[comment] = entry.comment
                         it[synced] = entry.synced
@@ -391,6 +393,8 @@ internal fun Route.timeEntryRoutes() {
                             it[projectName] = entry.projectName
                             it[date] = entryDate
                             it[hours] = entry.hours
+                            it[workType] = entry.workType?.takeIf { value -> value in setOf("SHOREMONTAGE", "PRODUCTION") }
+                            it[isRoad] = entry.isRoad
                             it[country] = existing[TimeEntriesTable.country]
                             it[comment] = entry.comment
                             it[synced] = entry.synced
@@ -416,6 +420,8 @@ internal fun Route.timeEntryRoutes() {
                             it[projectName] = entry.projectName
                             it[date] = entryDate
                             it[hours] = entry.hours
+                            it[workType] = entry.workType?.takeIf { value -> value in setOf("SHOREMONTAGE", "PRODUCTION") }
+                            it[isRoad] = entry.isRoad
                             it[country] = resolveWorkCountry(userId, entryDate)
                             it[comment] = entry.comment
                             it[synced] = entry.synced
