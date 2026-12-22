@@ -505,12 +505,11 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
 
     /**
      * 🎯 Немедленное оптимистичное обновление записей в UI.
-     * При добавлении часов к существующей записи — СУММИРУЕТ часы в UI,
-     * но на сервер отправляется дельта (сервер сам суммирует).
+     * Для существующей записи заменяем её полным обновлённым значением,
+     * для нового вида работы или «Дороги» добавляем самостоятельную строку.
      *
      * @param existingEntry существующая запись (null если новая)
-     * @param deltaHours дельта часов (сколько добавить)
-     * @param entryForServer entry для отправки на сервер (с дельтой)
+     * @param entryForServer запись с полным итоговым количеством часов
      */
     fun updateEntriesOptimistic(
         existingEntry: TimeEntry?,
