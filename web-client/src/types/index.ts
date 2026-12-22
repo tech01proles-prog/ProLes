@@ -42,6 +42,8 @@ export interface TimeEntryDto {
   projectName: string;
   date: string;
   hours: number;
+  workType?: 'SHOREMONTAGE' | 'PRODUCTION' | null;
+  isRoad?: boolean;
   country: string;
   comment: string;
   synced: boolean;
@@ -234,7 +236,7 @@ export interface RolePermissionDto {
 export interface SalaryComponentDto {
   id: string;
   userId: string;
-  type: 'FIXED' | 'HOURLY' | 'PIECE' | 'BONUS' | 'PENALTY' | 'MARGIN_PERCENT';
+  type: 'FIXED' | 'HOURLY' | 'PIECE' | 'BONUS' | 'PENALTY' | 'ROAD' | 'MARGIN_PERCENT';
   amount: number;
   projectId: string | null;
   subprojectId: string | null;
@@ -249,6 +251,7 @@ export interface SalaryComponentDto {
   sourceComponentId: string | null;
   renew: boolean;
   commentFilter: string;
+  workType?: 'SHOREMONTAGE_RF' | 'SHOREMONTAGE_RB' | 'PRODUCTION' | null;
   pieceUnit: 'ENTRY' | 'DAY' | 'FIXED';
   isActive: boolean;
 }
@@ -264,7 +267,7 @@ export interface PayrollHourEntryDto {
 
 export interface PayrollComponentBreakdownDto {
   componentId: string;
-  type: 'PIECE' | 'HOURLY';
+  type: 'PIECE' | 'HOURLY' | 'ROAD';
   projectId: string;
   projectName: string;
   subprojectId: string | null;
@@ -311,6 +314,7 @@ export interface SalaryBreakdownResponse {
   id: string;
   fixed: number;
   piece: number;
+  road?: number;
   hourly: number;
   bonus: number;
   penalty: number;
@@ -335,6 +339,7 @@ export interface SalaryRecordDto {
   month: number;
   fixed: number;
   piece: number;
+  road?: number;
   hourly: number;
   bonus: number;
   penalty: number;
