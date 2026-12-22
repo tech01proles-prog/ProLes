@@ -72,6 +72,71 @@ fun Application.module() {
         exec("ALTER TABLE salary_components ADD COLUMN IF NOT EXISTS work_type VARCHAR(30)")
         exec("ALTER TABLE salary_records ADD COLUMN IF NOT EXISTS road_amount DOUBLE PRECISION NOT NULL DEFAULT 0")
 
+        // Legacy payroll calculations wrote balance transactions before payment.
+        // Normalize old salary-linked repayment amounts (they were previously signed negative)
+        // and reverse only transactions belonging to salary records that are still unpaid.
+        val legacyBalanceRows = EmployeeBalanceTransactionsTable.selectAll().toList()
+        legacyBalanceRows
+            .filter {
+                it[EmployeeBalanceTransactionsTable.salaryRecordId] != null &&
+                    it[EmployeeBalanceTransactionsTable.transactionType] == "REPAYMENT" &&
+                    it[EmployeeBalanceTransactionsTable.amount].signum() < 0
+            }
+            .forEach { row ->
+                val transactionId = row[EmployeeBalanceTransactionsTable.id].value
+                EmployeeBalanceTransactionsTable.update({ EmployeeBalanceTransactionsTable.id eq transactionId }) {
+                    it[EmployeeBalanceTransactionsTable.amount] =
+                        row[EmployeeBalanceTransactionsTable.amount].abs()
+                }
+            }
+
+        val unpaidSalaryIds = SalaryRecordsTable.selectAll()
+            .toList()
+            .filter { it[SalaryRecordsTable.status].lowercase() != "paid" }
+            .map { it[SalaryRecordsTable.id].value }
+            .toSet()
+        val balanceRowsAfterNormalize = EmployeeBalanceTransactionsTable.selectAll().toList()
+        val alreadyReversedIds = balanceRowsAfterNormalize
+            .mapNotNull { it[EmployeeBalanceTransactionsTable.reversedTransactionId] }
+            .toSet()
+        balanceRowsAfterNormalize
+            .filter { row ->
+                val salaryRecordId = row[EmployeeBalanceTransactionsTable.salaryRecordId]?.value
+                salaryRecordId != null &&
+                    salaryRecordId in unpaidSalaryIds &&
+                    row[EmployeeBalanceTransactionsTable.transactionType] in setOf("WITHHOLDING", "REPAYMENT") &&
+                    row[EmployeeBalanceTransactionsTable.reversedTransactionId] == null &&
+                    row[EmployeeBalanceTransactionsTable.id].value !in alreadyReversedIds
+            }
+            .forEachIndexed { index, original ->
+                val originalId = original[EmployeeBalanceTransactionsTable.id].value
+                val key = "salary:unpaid-migration:$originalId"
+                val alreadyMigrated = EmployeeBalanceTransactionsTable.selectAll()
+                    .where { EmployeeBalanceTransactionsTable.idempotencyKey eq key }
+                    .limit(1)
+                    .any()
+                if (!alreadyMigrated) {
+                    EmployeeBalanceTransactionsTable.insert {
+                        it[EmployeeBalanceTransactionsTable.id] = UUID.randomUUID()
+                        it[EmployeeBalanceTransactionsTable.userId] =
+                            original[EmployeeBalanceTransactionsTable.userId].value
+                        it[EmployeeBalanceTransactionsTable.salaryRecordId] =
+                            original[EmployeeBalanceTransactionsTable.salaryRecordId]
+                        it[EmployeeBalanceTransactionsTable.transactionType] = "REVERSAL"
+                        it[EmployeeBalanceTransactionsTable.amount] =
+                            original[EmployeeBalanceTransactionsTable.amount].negate()
+                        it[EmployeeBalanceTransactionsTable.comment] =
+                            "Отмена неподтверждённой операции предварительного расчёта"
+                        it[EmployeeBalanceTransactionsTable.createdBy] =
+                            original[EmployeeBalanceTransactionsTable.createdBy].value
+                        it[EmployeeBalanceTransactionsTable.createdAt] =
+                            System.currentTimeMillis() + index
+                        it[EmployeeBalanceTransactionsTable.reversedTransactionId] = originalId
+                        it[EmployeeBalanceTransactionsTable.idempotencyKey] = key
+                    }
+                }
+            }
+
 //        SchemaUtils.createMissingTablesAndColumns(
 //            UsersTable, PositionsTable, ProjectsTable, PersonalTimesheetTasksTable,
 //            PersonalTimesheetCategoriesTable, TimeEntriesTable, ExpensesTable,
