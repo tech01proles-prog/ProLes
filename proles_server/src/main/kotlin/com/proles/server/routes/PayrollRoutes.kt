@@ -1362,8 +1362,82 @@ internal fun Route.payrollRoutes() {
                         null
                     }
                 }
+                if (affected == 0) {
+                    return@transaction baseResult.copy(state = "conflict")
+                }
 
-                baseResult.copy(state = if (affected == 0) "conflict" else "updated")
+                var confirmedAmount = record[SalaryRecordsTable.totalAmount]
+                if (status == "paid") {
+                    val employeeId = record[SalaryRecordsTable.userId].value
+                    val balanceBeforePayout = currentEmployeeBalance(employeeId).coerceAtLeast(0.0)
+                    val requestedRepayment = record[SalaryRecordsTable.withholdingRepaymentAmount]
+                    val actualRepayment = requestedRepayment.coerceAtMost(balanceBeforePayout)
+                    val withholding = record[SalaryRecordsTable.withholdingAmount]
+                    val adjustedTotal = (
+                        record[SalaryRecordsTable.grossAmount] -
+                            record[SalaryRecordsTable.penaltyAmount] -
+                            withholding +
+                            actualRepayment
+                        ).coerceAtLeast(0.0)
+                    val note = record[SalaryRecordsTable.notes]
+                    val now = System.currentTimeMillis()
+
+                    // Проводим изменения баланса только вместе с подтверждением выплаты.
+                    // Уникальные ключи не позволяют повторно применить одну операцию.
+                    if (withholding > 0.0) {
+                        val key = "salary:$recordId:payout:withholding"
+                        val exists = EmployeeBalanceTransactionsTable.selectAll()
+                            .where { EmployeeBalanceTransactionsTable.idempotencyKey eq key }
+                            .limit(1)
+                            .any()
+                        if (!exists) {
+                            EmployeeBalanceTransactionsTable.insert {
+                                it[EmployeeBalanceTransactionsTable.id] = UUID.randomUUID()
+                                it[EmployeeBalanceTransactionsTable.userId] = employeeId
+                                it[EmployeeBalanceTransactionsTable.salaryRecordId] = recordId
+                                it[EmployeeBalanceTransactionsTable.transactionType] = "WITHHOLDING"
+                                it[EmployeeBalanceTransactionsTable.amount] = withholding.toBigDecimal()
+                                it[EmployeeBalanceTransactionsTable.comment] =
+                                    note.ifBlank { "Удержание за ${record[SalaryRecordsTable.periodMonth]}.${record[SalaryRecordsTable.periodYear]}" }
+                                it[EmployeeBalanceTransactionsTable.createdBy] = session.userId
+                                it[EmployeeBalanceTransactionsTable.createdAt] = now
+                                it[EmployeeBalanceTransactionsTable.idempotencyKey] = key
+                            }
+                        }
+                    }
+
+                    if (actualRepayment > 0.0) {
+                        val key = "salary:$recordId:payout:repayment"
+                        val exists = EmployeeBalanceTransactionsTable.selectAll()
+                            .where { EmployeeBalanceTransactionsTable.idempotencyKey eq key }
+                            .limit(1)
+                            .any()
+                        if (!exists) {
+                            EmployeeBalanceTransactionsTable.insert {
+                                it[EmployeeBalanceTransactionsTable.id] = UUID.randomUUID()
+                                it[EmployeeBalanceTransactionsTable.userId] = employeeId
+                                it[EmployeeBalanceTransactionsTable.salaryRecordId] = recordId
+                                it[EmployeeBalanceTransactionsTable.transactionType] = "REPAYMENT"
+                                it[EmployeeBalanceTransactionsTable.amount] = actualRepayment.toBigDecimal().negate()
+                                it[EmployeeBalanceTransactionsTable.comment] =
+                                    note.ifBlank { "Погашение удержания за ${record[SalaryRecordsTable.periodMonth]}.${record[SalaryRecordsTable.periodYear]}" }
+                                it[EmployeeBalanceTransactionsTable.createdBy] = session.userId
+                                it[EmployeeBalanceTransactionsTable.createdAt] = now + 1
+                                it[EmployeeBalanceTransactionsTable.idempotencyKey] = key
+                            }
+                        }
+                    }
+
+                    if (actualRepayment != requestedRepayment) {
+                        SalaryRecordsTable.update({ SalaryRecordsTable.id eq recordId }) {
+                            it[SalaryRecordsTable.withholdingRepaymentAmount] = actualRepayment
+                            it[SalaryRecordsTable.totalAmount] = adjustedTotal
+                        }
+                    }
+                    confirmedAmount = adjustedTotal
+                }
+
+                baseResult.copy(state = "updated", amount = confirmedAmount)
             } ?: return@put call.respond(
                 HttpStatusCode.NotFound,
                 "Salary record not found"
