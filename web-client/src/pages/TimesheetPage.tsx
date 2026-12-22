@@ -59,6 +59,8 @@ interface TimeEntryPayload {
   hours: number;
   country: string;
   comment: string;
+  workType: 'SHOREMONTAGE' | 'PRODUCTION';
+  isRoad: boolean;
 }
 
 function formatDateKey(date: Date) {
@@ -444,6 +446,8 @@ function StandardTimesheetPage({
       hours: payload.hours,
       country: payload.country,
       comment: payload.comment,
+      workType: payload.workType,
+      isRoad: payload.isRoad,
       synced: false,
     });
   };
@@ -484,6 +488,8 @@ function StandardTimesheetPage({
         hours: Number(value.hours),
         country: value.country,
         comment: value.description,
+        workType: value.workType,
+        isRoad: value.isRoad,
       };
 
       if (editingEntry) {
@@ -853,6 +859,8 @@ function StandardTimesheetPage({
                 : '',
             description: editingEntry ? getEntryComment(editingEntry) : '',
             country: formCountry,
+            workType: editingEntry?.workType || 'PRODUCTION',
+            isRoad: editingEntry?.isRoad || false,
           }}
           submitting={savingEntry}
           submitLabel={
