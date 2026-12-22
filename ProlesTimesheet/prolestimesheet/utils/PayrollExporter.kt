@@ -43,7 +43,7 @@ object PayrollExporter {
                 sb.appendLine("# Расчёт зарплаты за $monthName $year")
                 sb.appendLine("# Дата генерации: ${java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru")).format(java.util.Date())}")
                 sb.appendLine()
-                sb.appendLine("Сотрудник;Должность;Роль;Часы;Рабочих дней;Оклад;Почасовая;Сдельная;Премия;Итого ЗП;Расходы;Командировок")
+                sb.appendLine("Сотрудник;Должность;Роль;Часы;Рабочих дней;Оклад;Почасовая;Сдельная;Дорога;Премия;Итого ЗП;Расходы;Командировок")
 
                 data.employees.forEach { emp ->
                     sb.appendLine(
@@ -55,6 +55,7 @@ object PayrollExporter {
                                 "${"%.2f".format(emp.fixed)};" +
                                 "${"%.2f".format(emp.hourly)};" +
                                 "${"%.2f".format(emp.piece)};" +
+                                "${"%.2f".format(emp.road)};" +
                                 "${"%.2f".format(emp.bonus)};" +
                                 "${"%.2f".format(emp.salaryTotal)};" +
                                 "${"%.2f".format(emp.expensesTotal)};" +
@@ -121,8 +122,8 @@ object PayrollExporter {
             )
             y += 30f
 
-            val columns = listOf("Сотрудник", "Должность", "Часы", "Дни", "Оклад", "Почас.", "Сдельн.", "Премия", "Итого ЗП", "Расходы")
-            val widths = listOf(120f, 100f, 50f, 40f, 70f, 60f, 60f, 60f, 80f, 70f)
+            val columns = listOf("Сотрудник", "Должность", "Часы", "Дни", "Оклад", "Почас.", "Сдельн.", "Дорога", "Премия", "Итого ЗП", "Расходы")
+            val widths = listOf(108f, 86f, 44f, 34f, 60f, 55f, 55f, 55f, 55f, 70f, 60f)
             var x = 40f
             columns.forEachIndexed { i, col ->
                 canvas.drawText(col, x, y, headerPaint)
@@ -141,6 +142,7 @@ object PayrollExporter {
                     "%.0f".format(emp.fixed),
                     "%.0f".format(emp.hourly),
                     "%.0f".format(emp.piece),
+                    "%.0f".format(emp.road),
                     "%.0f".format(emp.bonus),
                     "%.0f".format(emp.salaryTotal),
                     "%.0f".format(emp.expensesTotal)
