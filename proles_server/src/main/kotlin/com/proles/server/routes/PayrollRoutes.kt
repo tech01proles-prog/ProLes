@@ -105,6 +105,12 @@ data class PayrollAdjustmentBody(
 )
 
 
+private data class ApplyComponentsResult(
+    val createdIds: List<String>,
+    val duplicateEmployeeIds: List<String>,
+    val state: String
+)
+
 private data class PayrollStatusUpdateResult(
     val state: String,
     val employeeId: UUID,
@@ -583,6 +589,131 @@ internal fun Route.payrollRoutes() {
             }
 
             call.respond(HttpStatusCode.Created, mapOf("id" to componentId.toString()))
+        }
+
+        // Массово применить выбранный компонент к другим сотрудникам.
+        post("/components/apply-to") {
+            if (!call.checkPermission(Permission.PAYROLL, "create")) return@post
+            val body = runCatching { call.receive<ApplySalaryComponentRequest>() }
+                .getOrElse { return@post call.respond(HttpStatusCode.BadRequest, "Invalid JSON: ${it.message}") }
+            val sourceId = runCatching { UUID.fromString(body.sourceComponentId) }.getOrNull()
+                ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid sourceComponentId")
+            if (body.employees.isEmpty()) {
+                return@post call.respond(HttpStatusCode.BadRequest, "Выберите хотя бы одного сотрудника")
+            }
+
+            val requestedEmployees = body.employees
+                .distinctBy { it.userId.trim() }
+                .map { employee ->
+                    val userId = runCatching { UUID.fromString(employee.userId) }.getOrNull()
+                        ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid employee userId")
+                    Triple(userId, employee, employee.userId)
+                }
+
+            val result = transaction {
+                val source = SalaryComponentsTable.selectAll()
+                    .where { SalaryComponentsTable.id eq sourceId }
+                    .singleOrNull() ?: return@transaction null
+
+                val sourceYear = source[SalaryComponentsTable.periodYear]
+                    ?: source[SalaryComponentsTable.effectiveFrom].year
+                val sourceMonth = source[SalaryComponentsTable.periodMonth]
+                    ?: source[SalaryComponentsTable.effectiveFrom].monthNumber
+                if (!validPayrollPeriod(sourceYear, sourceMonth)) {
+                    return@transaction ApplyComponentsResult(emptyList(), emptyList(), "invalid_period")
+                }
+
+                val projectId = source[SalaryComponentsTable.projectId]?.value
+                val subprojectId = source[SalaryComponentsTable.subprojectId]?.value
+                val componentType = source[SalaryComponentsTable.type]
+
+                val missingUsers = requestedEmployees.filter { (userId, _, _) ->
+                    UsersTable.selectAll().where { UsersTable.id eq userId }.limit(1).none()
+                }
+                if (missingUsers.isNotEmpty()) {
+                    return@transaction ApplyComponentsResult(
+                        emptyList(),
+                        emptyList(),
+                        "employee_not_found"
+                    )
+                }
+
+                val duplicateIds = requestedEmployees.filter { (userId, _, _) ->
+                    hasDuplicateSalaryComponent(
+                        userId = userId,
+                        type = componentType,
+                        projectId = projectId,
+                        subprojectId = subprojectId,
+                        year = sourceYear,
+                        month = sourceMonth
+                    )
+                }.map { it.first.toString() }
+
+                if (duplicateIds.isNotEmpty() && !body.allowDuplicates) {
+                    return@transaction ApplyComponentsResult(emptyList(), duplicateIds, "duplicates")
+                }
+
+                val createdIds = requestedEmployees.map { (userId, overrides, _) ->
+                    val componentId = UUID.randomUUID()
+                    val amount = overrides.amount ?: source[SalaryComponentsTable.amount]
+                    val ratePerHour = overrides.ratePerHour ?: source[SalaryComponentsTable.ratePerHour]
+                    val ratePerUnit = overrides.ratePerUnit ?: source[SalaryComponentsTable.ratePerUnit]
+                    val commentFilter = overrides.commentFilter ?: source[SalaryComponentsTable.commentFilter]
+                    val workType = overrides.workType?.uppercase()
+                        ?: source[SalaryComponentsTable.workType]
+
+                    if (!amount.isFinite() || amount < 0.0 ||
+                        (ratePerHour != null && (!ratePerHour.isFinite() || ratePerHour < 0.0)) ||
+                        (ratePerUnit != null && (!ratePerUnit.isFinite() || ratePerUnit < 0.0))
+                    ) {
+                        throw IllegalArgumentException("Invalid component values")
+                    }
+
+                    SalaryComponentsTable.insert {
+                        it[SalaryComponentsTable.id] = componentId
+                        it[SalaryComponentsTable.userId] = userId
+                        it[SalaryComponentsTable.type] = componentType
+                        it[SalaryComponentsTable.amount] = amount
+                        it[SalaryComponentsTable.projectId] = projectId
+                        it[SalaryComponentsTable.subprojectId] = subprojectId
+                        it[SalaryComponentsTable.ratePerHour] = ratePerHour
+                        it[SalaryComponentsTable.ratePerUnit] = ratePerUnit
+                        it[SalaryComponentsTable.description] = source[SalaryComponentsTable.description]
+                        it[SalaryComponentsTable.commentFilter] =
+                            if (componentType == "HOURLY" || componentType == "PIECE") commentFilter.trim() else ""
+                        it[SalaryComponentsTable.workType] =
+                            if (componentType == "HOURLY") workType else null
+                        it[SalaryComponentsTable.pieceUnit] = source[SalaryComponentsTable.pieceUnit]
+                        it[SalaryComponentsTable.effectiveFrom] = source[SalaryComponentsTable.effectiveFrom]
+                        it[SalaryComponentsTable.effectiveTo] = source[SalaryComponentsTable.effectiveTo]
+                        it[SalaryComponentsTable.periodYear] = sourceYear
+                        it[SalaryComponentsTable.periodMonth] = sourceMonth
+                        // A shared sourceComponentId has a unique index per month, so each
+                        // employee copy is an independent component root.
+                        it[SalaryComponentsTable.sourceComponentId] = null
+                        it[SalaryComponentsTable.renew] = source[SalaryComponentsTable.renew]
+                        it[SalaryComponentsTable.isActive] = true
+                    }
+                    componentId.toString()
+                }
+
+                ApplyComponentsResult(createdIds, duplicateIds, "created")
+            } ?: return@post call.respond(HttpStatusCode.NotFound, "Source component not found")
+
+            when (result.state) {
+                "duplicates" -> return@post call.respond(
+                    HttpStatusCode.Conflict,
+                    mapOf(
+                        "code" to "duplicate_component",
+                        "message" to "У некоторых сотрудников такой компонент уже есть. Всё равно добавить новый компонент?",
+                        "employeeIds" to result.duplicateEmployeeIds
+                    )
+                )
+                "employee_not_found" -> return@post call.respond(HttpStatusCode.BadRequest, "Один или несколько сотрудников не найдены")
+                "invalid_period" -> return@post call.respond(HttpStatusCode.BadRequest, "Invalid component period")
+            }
+
+            call.respond(HttpStatusCode.Created, mapOf("createdIds" to result.createdIds))
         }
 
         // 🗑 Удалить компонент зарплаты
