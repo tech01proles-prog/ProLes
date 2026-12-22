@@ -372,7 +372,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
         }
     }
 
-    fun addEntry(projectId: String, projectName: String, hours: Float, country: String, comment: String, subprojectId: String? = null, subprojectName: String = ""): AddEntryResult {
+    fun addEntry(projectId: String, projectName: String, hours: Float, country: String, comment: String, subprojectId: String? = null, subprojectName: String = "", workType: String = "PRODUCTION", isRoad: Boolean = false): AddEntryResult {
         val currentUser = user.value ?: return AddEntryResult.Error("Пользователь не авторизован")
         val date = _selectedDate.value
 
@@ -396,7 +396,7 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
         // 🔥 КРИТИЧНО: создаём entry для отправки на сервер
         // Сервер сам суммирует: existing.hours + entry.hours (в PUT /entries)
         // Поэтому отправляем ДЕЛЬТУ (новые часы), а не итоговую сумму
-        val entryForServer = existingEntry?.copy(hours = hours) ?: TimeEntry(
+        val entryForServer = existingEntry?.copy(hours = hours, workType = workType, isRoad = isRoad) ?: TimeEntry(
             id = UUID.randomUUID().toString(),
             userId = currentUser.id,
             projectId = projectId,
@@ -405,6 +405,8 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
             subprojectName = subprojectName,
             date = date,
             hours = hours,
+            workType = workType,
+            isRoad = isRoad,
             country = country,
             comment = comment
         )
