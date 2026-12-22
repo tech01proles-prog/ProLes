@@ -54,6 +54,7 @@ data class PayrollExportEmployeeDto(
     val workDays: Int,
     val fixed: Double,
     val piece: Double,
+    val road: Double = 0.0,
     val hourly: Double,
     val bonus: Double,
     val salaryTotal: Double,
@@ -77,6 +78,7 @@ data class SalaryBreakdownResponse(
     val id: String,
     val fixed: Double,
     val piece: Double,
+    val road: Double = 0.0,
     val hourly: Double,
     val bonus: Double,
     val total: Double
