@@ -211,8 +211,6 @@ private fun hasDuplicateSalaryComponent(
     month: Int,
     excludedComponentId: UUID? = null
 ): Boolean {
-    val monthStart = KtLocalDate(year, month, 1)
-    val monthEnd = KtLocalDate(year, month, java.time.YearMonth.of(year, month).lengthOfMonth())
     return SalaryComponentsTable.selectAll()
         .where {
             (SalaryComponentsTable.userId eq userId) and
@@ -229,11 +227,10 @@ private fun hasDuplicateSalaryComponent(
             } else {
                 rowYear == year && rowMonth == month
             }
+            // Duplicate identity is deliberately only type + project + subproject.
+            // Rates, work subtype and effective dates do not create a different component.
             id != excludedComponentId &&
                 appliesToMonth &&
-                row[SalaryComponentsTable.effectiveFrom] <= monthEnd &&
-                (row[SalaryComponentsTable.effectiveTo] == null ||
-                    row[SalaryComponentsTable.effectiveTo]!! >= monthStart) &&
                 row[SalaryComponentsTable.type] == type &&
                 row[SalaryComponentsTable.projectId]?.value == projectId &&
                 row[SalaryComponentsTable.subprojectId]?.value == subprojectId
