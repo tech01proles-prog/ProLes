@@ -263,6 +263,7 @@ export interface PayrollHourEntryDto {
   hourlyCost: number;
   amount: number;
   comment: string;
+  workType?: 'SHOREMONTAGE_RF' | 'SHOREMONTAGE_RB' | 'SHOREMONTAGE' | 'PRODUCTION' | null;
 }
 
 export interface PayrollComponentBreakdownDto {
