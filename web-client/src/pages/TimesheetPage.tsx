@@ -472,6 +472,8 @@ function StandardTimesheetPage({
       hours: payload.hours,
       country: payload.country,
       comment: payload.comment,
+      workType: payload.workType,
+      isRoad: payload.isRoad,
       synced: false,
     });
   };
