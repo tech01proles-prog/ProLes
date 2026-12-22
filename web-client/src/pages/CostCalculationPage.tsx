@@ -167,15 +167,15 @@ export function CostCalculationPage() {
     });
 
     const payrollCostByUserMonth = new Map<string, number>();
-    const directPieceCostByUserMonth = new Map<string, number>();
+    const directComponentCostByUserMonth = new Map<string, number>();
     const employeeNamesByUser = new Map<string, string>();
     salaries.forEach((salary) => {
       const key = monthKey(salary.userId, salary.year, salary.month);
       payrollCostByUserMonth.set(key, (payrollCostByUserMonth.get(key) || 0) + salary.costAmount);
-      const projectPieceCost = (salary.componentBreakdown || [])
-        .filter((line) => line.type === 'PIECE' && line.amount > 0 && projects.some((project) => project.id === line.projectId))
+      const projectDirectCost = (salary.componentBreakdown || [])
+        .filter((line) => (line.type === 'PIECE' || line.type === 'ROAD') && line.amount > 0 && projects.some((project) => project.id === line.projectId))
         .reduce((sum, line) => sum + line.amount, 0);
-      directPieceCostByUserMonth.set(key, (directPieceCostByUserMonth.get(key) || 0) + projectPieceCost);
+      directComponentCostByUserMonth.set(key, (directComponentCostByUserMonth.get(key) || 0) + projectDirectCost);
       if (salary.userName) employeeNamesByUser.set(salary.userId, salary.userName);
     });
 
@@ -198,12 +198,12 @@ export function CostCalculationPage() {
 
     projects.forEach((project) => ensureRow(project.id, null, project.name, ''));
 
-    // Allocate project/subproject-scoped piecework directly to its configured scope.
-    // These amounts are removed from the salary pool before the remaining payroll is
-    // distributed by hours, preventing a double count.
+    // Allocate project/subproject-scoped piecework and daily road pay directly to
+    // their configured scope. These amounts are removed from the salary pool before
+    // the remaining payroll is distributed by hours, preventing a double count.
     salaries.forEach((salary) => {
       (salary.componentBreakdown || []).forEach((line) => {
-        if (line.type !== 'PIECE' || line.amount <= 0) return;
+        if ((line.type !== 'PIECE' && line.type !== 'ROAD') || line.amount <= 0) return;
         const project = projects.find((item) => item.id === line.projectId);
         if (!project) return; // General-scope piecework stays in the hour-proportional pool.
         const row = ensureRow(project.id, line.subprojectId || null, project.name, line.subprojectName || '');
@@ -214,8 +214,10 @@ export function CostCalculationPage() {
           projectName: row.projectName,
           subprojectName: row.subprojectName,
           employeeName: salary.userName || 'Сотрудник',
-          item: 'Сдельное начисление',
-          comment: line.unit === 'FIXED' ? 'Автоматически начисленная сумма' : 'Сдельный компонент по рабочему времени',
+          item: line.type === 'ROAD' ? 'Дорога' : 'Сдельное начисление',
+          comment: line.type === 'ROAD'
+            ? `${line.units.toLocaleString('ru-RU')} дн. × ${formatMoney(line.rate)}/день`
+            : line.unit === 'FIXED' ? 'Автоматически начисленная сумма' : 'Сдельный компонент по рабочему времени',
           amount: line.amount,
           currency: 'RUB',
         });
@@ -230,8 +232,8 @@ export function CostCalculationPage() {
       const key = monthKey(entry.userId, entryDate.getFullYear(), entryDate.getMonth() + 1);
       const employeeHours = totalHoursByUserMonth.get(key) || 0;
       const totalPayrollCost = payrollCostByUserMonth.get(key) || 0;
-      const directPieceCost = directPieceCostByUserMonth.get(key) || 0;
-      const payrollCost = Math.max(totalPayrollCost - directPieceCost, 0);
+      const directComponentCost = directComponentCostByUserMonth.get(key) || 0;
+      const payrollCost = Math.max(totalPayrollCost - directComponentCost, 0);
       if (employeeHours > 0 && payrollCost > 0) {
         const allocatedSalary = payrollCost * entry.hours / employeeHours;
         row.salaryEmployees += allocatedSalary;
