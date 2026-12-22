@@ -218,8 +218,13 @@ object SalaryCalculator {
                         }
                     } else scopeComponents
 
-                    if (isRoadEntry) return effectiveScope.filter {
-                        it[SalaryComponentsTable.type] == "ROAD"
+                    if (isRoadEntry) {
+                        val roadComponents = effectiveScope.filter {
+                            it[SalaryComponentsTable.type] == "ROAD"
+                        }
+                        if (roadComponents.isNotEmpty()) return roadComponents
+                        // A non-road component at this scope must not block a broader ROAD component.
+                        continue
                     }
 
                     val firstMatch = effectiveScope.firstOrNull { component ->
