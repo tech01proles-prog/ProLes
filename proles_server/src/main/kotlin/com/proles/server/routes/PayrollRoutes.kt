@@ -1440,7 +1440,7 @@ internal fun Route.payrollRoutes() {
                                 it[EmployeeBalanceTransactionsTable.userId] = employeeId
                                 it[EmployeeBalanceTransactionsTable.salaryRecordId] = recordId
                                 it[EmployeeBalanceTransactionsTable.transactionType] = "REPAYMENT"
-                                it[EmployeeBalanceTransactionsTable.amount] = actualRepayment.toBigDecimal().negate()
+                                it[EmployeeBalanceTransactionsTable.amount] = actualRepayment.toBigDecimal()
                                 it[EmployeeBalanceTransactionsTable.comment] =
                                     note.ifBlank { "Погашение удержания за ${record[SalaryRecordsTable.periodMonth]}.${record[SalaryRecordsTable.periodYear]}" }
                                 it[EmployeeBalanceTransactionsTable.createdBy] = session.userId
