@@ -67,6 +67,10 @@ fun Application.module() {
         exec("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE")
         exec("ALTER TABLE time_entries ALTER COLUMN country TYPE VARCHAR(100), ALTER COLUMN country SET DEFAULT 'BY'")
         exec("ALTER TABLE payroll_calculation_history ADD COLUMN IF NOT EXISTS snapshot_json TEXT NOT NULL DEFAULT ''")
+        exec("ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS work_type VARCHAR(20)")
+        exec("ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS is_road BOOLEAN NOT NULL DEFAULT FALSE")
+        exec("ALTER TABLE salary_components ADD COLUMN IF NOT EXISTS work_type VARCHAR(30)")
+        exec("ALTER TABLE salary_records ADD COLUMN IF NOT EXISTS road_amount DOUBLE PRECISION NOT NULL DEFAULT 0")
 
 //        SchemaUtils.createMissingTablesAndColumns(
 //            UsersTable, PositionsTable, ProjectsTable, PersonalTimesheetTasksTable,
