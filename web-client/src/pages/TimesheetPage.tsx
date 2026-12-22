@@ -354,6 +354,8 @@ function StandardTimesheetPage({
           projectName: getProjectName(entry, projects),
           description: getEntryComment(entry),
           hours: Number(entry.hours || 0),
+          workType: entry.workType || null,
+          isRoad: Boolean(entry.isRoad),
           approved: Boolean(entry.synced),
         };
       }),
