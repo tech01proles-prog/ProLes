@@ -223,7 +223,29 @@ private fun hasDuplicateSalaryComponent(
         }
 }
 
-private fun currentEmployeeBalance(userId: UUID): Double = EmployeeBalanceTransactionsTable.selectAll().where { EmployeeBalanceTransactionsTable.userId eq userId }.sumOf { it[EmployeeBalanceTransactionsTable.amount].toDouble() }
+private fun currentEmployeeBalance(userId: UUID): Double {
+    val rows = EmployeeBalanceTransactionsTable.selectAll()
+        .where { EmployeeBalanceTransactionsTable.userId eq userId }
+        .toList()
+    val rowsById = rows.associateBy { it[EmployeeBalanceTransactionsTable.id].value }
+    return rows.sumOf { row ->
+        val amount = row[EmployeeBalanceTransactionsTable.amount].toDouble()
+        when (row[EmployeeBalanceTransactionsTable.transactionType]) {
+            "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
+            "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+            "REVERSAL" -> {
+                val original = row[EmployeeBalanceTransactionsTable.reversedTransactionId]
+                    ?.let { rowsById[it] }
+                when (original?.get(EmployeeBalanceTransactionsTable.transactionType)) {
+                    "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
+                    "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+                    else -> 0.0
+                }
+            }
+            else -> 0.0
+        }
+    }
+}
 
 private fun reverseSalaryBalanceTransactions(
     salaryRecordId: UUID,
