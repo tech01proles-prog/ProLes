@@ -1251,26 +1251,26 @@ private fun balanceTransactionDto(
     )
 }
 
-private fun calculateBalance(rows: List<ResultRow>): Double =
-    rows.sumOf { row ->
-        val amount = row[
-            EmployeeBalanceTransactionsTable.amount
-        ].toDouble()
-
-        when (
-            row[
-                EmployeeBalanceTransactionsTable.transactionType
-            ]
-        ) {
-            "WITHHOLDING",
-            "ADJUSTMENT_INCREASE" -> amount
-
-            "REPAYMENT",
-            "ADJUSTMENT_DECREASE" -> -amount
-
+private fun calculateBalance(rows: List<ResultRow>): Double {
+    val rowsById = rows.associateBy { it[EmployeeBalanceTransactionsTable.id].value }
+    return rows.sumOf { row ->
+        val amount = row[EmployeeBalanceTransactionsTable.amount].toDouble()
+        when (row[EmployeeBalanceTransactionsTable.transactionType]) {
+            "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
+            "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+            "REVERSAL" -> {
+                val original = row[EmployeeBalanceTransactionsTable.reversedTransactionId]
+                    ?.let { rowsById[it] }
+                when (original?.get(EmployeeBalanceTransactionsTable.transactionType)) {
+                    "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
+                    "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+                    else -> 0.0
+                }
+            }
             else -> 0.0
         }
     }.toMoneyDouble()
+}
 
 private fun tnpaDocumentDto(row: ResultRow): TnpaDocumentDto {
     val projectId = row[TnpaDocumentsTable.projectId].value
