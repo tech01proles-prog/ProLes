@@ -23,6 +23,7 @@ object SalaryCalculator {
     data class SalaryBreakdown(
         val fixed: Double,
         val piece: Double,
+        val road: Double,
         val hourly: Double,
         val bonus: Double,
         val penalty: Double,
@@ -135,6 +136,7 @@ object SalaryCalculator {
                     "PIECE" -> component[SalaryComponentsTable.pieceUnit].uppercase() != "FIXED" &&
                         (component[SalaryComponentsTable.ratePerUnit] ?: 0.0) > 0.0
                     "HOURLY" -> (component[SalaryComponentsTable.ratePerHour] ?: 0.0) > 0.0
+                    "ROAD" -> component[SalaryComponentsTable.amount] > 0.0
                     else -> false
                 }
             }
@@ -147,11 +149,36 @@ object SalaryCalculator {
                 val subprojectId = entry[TimeEntriesTable.subprojectId]?.value
                 val entryDate = entry[TimeEntriesTable.date]
                 val comment = entry[TimeEntriesTable.comment].orEmpty()
+                val isRoadEntry = entry[TimeEntriesTable.isRoad]
+                val entryWorkType = entry[TimeEntriesTable.workType]?.uppercase()
+                val entryCountry = entry[TimeEntriesTable.country].trim().uppercase()
+                val montageSubtype = when (entryCountry) {
+                    "RF", "RU", "РФ" -> "SHOREMONTAGE_RF"
+                    "BY", "RB", "РБ" -> "SHOREMONTAGE_RB"
+                    else -> null
+                }
 
                 val applicableForDate = timeComponents.filter { component ->
                     val from = component[SalaryComponentsTable.effectiveFrom]
                     val to = component[SalaryComponentsTable.effectiveTo]
-                    from <= entryDate && (to == null || to >= entryDate)
+                    val componentType = component[SalaryComponentsTable.type]
+                    val workTypeMatches = when {
+                        isRoadEntry -> componentType == "ROAD"
+                        componentType == "ROAD" -> false
+                        componentType == "PIECE" -> true
+                        componentType == "HOURLY" -> {
+                            val configuredType = component[SalaryComponentsTable.workType]?.uppercase()
+                            when (configuredType) {
+                                null, "" -> true // Legacy hourly components remain a fallback.
+                                "PRODUCTION" -> entryWorkType == "PRODUCTION"
+                                "SHOREMONTAGE_RF" -> entryWorkType == "SHOREMONTAGE" && montageSubtype == "SHOREMONTAGE_RF"
+                                "SHOREMONTAGE_RB" -> entryWorkType == "SHOREMONTAGE" && montageSubtype == "SHOREMONTAGE_RB"
+                                else -> false
+                            }
+                        }
+                        else -> false
+                    }
+                    workTypeMatches && from <= entryDate && (to == null || to >= entryDate)
                 }
 
                 val scopes = buildList {
@@ -178,16 +205,31 @@ object SalaryCalculator {
                         .filter { it.isNotEmpty() }
 
                 for (scopeComponents in scopes) {
-                    val firstMatch = scopeComponents.firstOrNull { component ->
+                    // When a specific hourly subtype is configured at this scope, it takes
+                    // precedence over legacy untyped hourly components.
+                    val typedHourly = scopeComponents.any {
+                        it[SalaryComponentsTable.type] == "HOURLY" &&
+                            !it[SalaryComponentsTable.workType].isNullOrBlank()
+                    }
+                    val effectiveScope = if (typedHourly) {
+                        scopeComponents.filterNot {
+                            it[SalaryComponentsTable.type] == "HOURLY" &&
+                                it[SalaryComponentsTable.workType].isNullOrBlank()
+                        }
+                    } else scopeComponents
+
+                    if (isRoadEntry) return effectiveScope.filter {
+                        it[SalaryComponentsTable.type] == "ROAD"
+                    }
+
+                    val firstMatch = effectiveScope.firstOrNull { component ->
                         filterTerms(component).any { keyword ->
                             comment.contains(keyword, ignoreCase = true)
                         }
                     }
                     if (firstMatch != null) return listOf(firstMatch)
-                }
 
-                for (scopeComponents in scopes) {
-                    val ordinaryComponents = scopeComponents.filter {
+                    val ordinaryComponents = effectiveScope.filter {
                         filterTerms(it).isEmpty()
                     }
                     if (ordinaryComponents.isNotEmpty()) return ordinaryComponents
@@ -249,19 +291,20 @@ object SalaryCalculator {
                     it[SalaryComponentsTable.type] == "PIECE"
                 }
 
-                val selectedComponents = if (pieceComponents.isNotEmpty()) {
-                    pieceComponents
-                } else {
-                    applicable.filter { it[SalaryComponentsTable.type] == "HOURLY" }
+                val selectedComponents = when {
+                    applicable.any { it[SalaryComponentsTable.type] == "ROAD" } ->
+                        applicable.filter { it[SalaryComponentsTable.type] == "ROAD" }
+                    pieceComponents.isNotEmpty() -> pieceComponents
+                    else -> applicable.filter { it[SalaryComponentsTable.type] == "HOURLY" }
                 }
 
                 selectedComponents.forEach componentLoop@ { component ->
                     val type = component[SalaryComponentsTable.type]
                     val componentId = component[SalaryComponentsTable.id].value
-                    val rate = if (type == "PIECE") {
-                        component[SalaryComponentsTable.ratePerUnit] ?: 0.0
-                    } else {
-                        component[SalaryComponentsTable.ratePerHour] ?: 0.0
+                    val rate = when (type) {
+                        "PIECE" -> component[SalaryComponentsTable.ratePerUnit] ?: 0.0
+                        "ROAD" -> component[SalaryComponentsTable.amount]
+                        else -> component[SalaryComponentsTable.ratePerHour] ?: 0.0
                     }
                     if (rate <= 0.0) return@componentLoop
 
@@ -270,10 +313,10 @@ object SalaryCalculator {
                         component[SalaryComponentsTable.projectId] != null -> "PROJECT"
                         else -> "GENERAL"
                     }
-                    val unit = if (type == "PIECE") {
-                        component[SalaryComponentsTable.pieceUnit].uppercase()
-                    } else {
-                        "HOUR"
+                    val unit = when (type) {
+                        "PIECE" -> component[SalaryComponentsTable.pieceUnit].uppercase()
+                        "ROAD" -> "DAY"
+                        else -> "HOUR"
                     }
                     val requiredUnits = if (type == "PIECE") {
                         component[SalaryComponentsTable.amount]
@@ -282,6 +325,10 @@ object SalaryCalculator {
                     }
 
                     val key = when {
+                        type == "ROAD" && scope != "SUBPROJECT" ->
+                            ComponentBreakdownKey(componentId, projectId, null)
+                        type == "ROAD" ->
+                            ComponentBreakdownKey(componentId, projectId, subprojectId)
                         type == "PIECE" && unit == "DAY" && scope == "PROJECT" ->
                             ComponentBreakdownKey(componentId, projectId, null)
                         type == "PIECE" && unit == "DAY" && scope == "GENERAL" ->
@@ -306,20 +353,18 @@ object SalaryCalculator {
                     }
 
                     accumulator.hours += entryHours
-                    if (type == "PIECE") {
-                        if (unit == "DAY") {
-                            val entryDate = entry[TimeEntriesTable.date]
-                            if (scope == "GENERAL") {
-                                generalDayCounts.getOrPut(componentId) { linkedSetOf() }.add(entryDate)
-                                val ownerKey = generalDayOwners.getOrPut(componentId to entryDate) { key }
-                                if (ownerKey == key) accumulator.dayDates.add(entryDate)
-                            } else {
-                                accumulator.dayDates.add(entryDate)
-                            }
+                    if (type == "ROAD" || (type == "PIECE" && unit == "DAY")) {
+                        val entryDate = entry[TimeEntriesTable.date]
+                        if (scope == "GENERAL") {
+                            generalDayCounts.getOrPut(componentId) { linkedSetOf() }.add(entryDate)
+                            val ownerKey = generalDayOwners.getOrPut(componentId to entryDate) { key }
+                            if (ownerKey == key) accumulator.dayDates.add(entryDate)
                         } else {
-                            // Existing ENTRY units continue to count one unit per time entry.
-                            accumulator.units += 1.0
+                            accumulator.dayDates.add(entryDate)
                         }
+                    } else if (type == "PIECE") {
+                        // Existing ENTRY units continue to count one unit per time entry.
+                        accumulator.units += 1.0
                     } else {
                         accumulator.amount += entryHours * rate
                     }
@@ -343,9 +388,14 @@ object SalaryCalculator {
             }
 
             componentAccumulators.values
-                .filter { it.type == "PIECE" }
+                .filter { it.type == "PIECE" || it.type == "ROAD" }
                 .forEach { line ->
-                    if (line.unit == "DAY") {
+                    if (line.type == "ROAD") {
+                        line.units = line.dayDates.size.toDouble()
+                        line.completionUnits = line.units
+                        line.isCompleted = true
+                        line.amount = line.units * line.rate
+                    } else if (line.unit == "DAY") {
                         line.units = line.dayDates.size.toDouble()
                         val countedDays = if (line.scope == "GENERAL") {
                             generalDayCounts[line.componentId]?.size?.toDouble() ?: 0.0
@@ -354,16 +404,21 @@ object SalaryCalculator {
                         }
                         line.completionUnits = countedDays
                         line.isCompleted = countedDays >= line.requiredUnits
+                        line.amount = if (line.isCompleted) line.units * line.rate else 0.0
                     } else {
                         line.completionUnits = line.units
+                        line.amount = line.units * line.rate
                     }
-                    line.amount = if (line.isCompleted) line.units * line.rate else 0.0
                 }
 
             val piece = fixedPieceComponents.sumOf { it[SalaryComponentsTable.amount] } +
                 componentAccumulators.values
                     .filter { it.type == "PIECE" }
                     .sumOf { it.amount }
+
+            val road = componentAccumulators.values
+                .filter { it.type == "ROAD" }
+                .sumOf { it.amount }
 
             val fixedPieceBreakdown = fixedPieceComponents.map { component ->
                 val projectId = component[SalaryComponentsTable.projectId]?.value
@@ -507,10 +562,11 @@ object SalaryCalculator {
             SalaryBreakdown(
                 fixed = fixed,
                 piece = piece,
+                road = road,
                 hourly = hourly,
                 bonus = bonus,
                 penalty = penalty,
-                total = fixed + piece + hourly + bonus - penalty,
+                total = fixed + piece + road + hourly + bonus - penalty,
                 projectGroups = projectGroups,
                 componentBreakdown = componentBreakdown,
                 simpleComponents = simpleComponents
