@@ -118,17 +118,19 @@ internal fun Route.projectCostRoutes() {
                 }
             }
 
-            // Reuse the payroll calculator so both new fixed pieces and legacy
-            // ENTRY/DAY piecework are attributed to their real project/subproject.
+            // Reuse the payroll calculator so direct piecework and daily road pay
+            // are attributed to their configured project/subproject without double counting.
             val result = salaryRecords.map { salary ->
-                val pieceLines = runCatching {
+                val directSalaryLines = runCatching {
                     SalaryCalculator.calculate(
                         UUID.fromString(salary.userId),
                         salary.year,
                         salary.month
-                    ).componentBreakdown.filter { it.type == "PIECE" && it.amount > 0.0 }
+                    ).componentBreakdown.filter {
+                        it.type in setOf("PIECE", "ROAD") && it.amount > 0.0
+                    }
                 }.getOrElse { emptyList() }
-                salary.copy(componentBreakdown = pieceLines)
+                salary.copy(componentBreakdown = directSalaryLines)
             }
 
             call.respond(HttpStatusCode.OK, result)
