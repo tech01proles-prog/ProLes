@@ -1200,6 +1200,8 @@ private fun timeEntryDto(
     projectName = row[TimeEntriesTable.projectName],
     date = row[TimeEntriesTable.date].toString(),
     hours = row[TimeEntriesTable.hours],
+    workType = row[TimeEntriesTable.workType],
+    isRoad = row[TimeEntriesTable.isRoad],
     country = row[TimeEntriesTable.country],
     comment = row[TimeEntriesTable.comment].orEmpty(),
     synced = row[TimeEntriesTable.synced]
