@@ -386,7 +386,16 @@ object SalaryCalculator {
                             hours = entryHours,
                             hourlyCost = hourlyRate,
                             amount = entryHours * hourlyRate,
-                            comment = entry[TimeEntriesTable.comment].orEmpty()
+                            comment = entry[TimeEntriesTable.comment].orEmpty(),
+                            workType = when (entry[TimeEntriesTable.workType]?.uppercase()) {
+                                "SHOREMONTAGE" -> when (entry[TimeEntriesTable.country].trim().uppercase()) {
+                                    "RF", "RU", "РФ" -> "SHOREMONTAGE_RF"
+                                    "BY", "RB", "РБ" -> "SHOREMONTAGE_RB"
+                                    else -> "SHOREMONTAGE"
+                                }
+                                "PRODUCTION" -> "PRODUCTION"
+                                else -> null
+                            }
                         )
                     }
                 }
