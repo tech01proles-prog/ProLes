@@ -480,7 +480,8 @@ data class PayrollHourEntryDto(
     val hours: Double,
     val hourlyCost: Double = 0.0,
     val amount: Double = 0.0,
-    val comment: String = ""
+    val comment: String = "",
+    val workType: String? = null
 )
 
 @Serializable
