@@ -374,6 +374,7 @@ export interface PayrollExportEmployeeDto {
   workDays: number;
   fixed: number;
   piece: number;
+  road: number;
   hourly: number;
   bonus: number;
   salaryTotal: number;
