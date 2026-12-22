@@ -60,6 +60,23 @@ data class CopySalaryComponentsRequest(
 )
 
 @Serializable
+data class ApplySalaryComponentRequest(
+    val sourceComponentId: String,
+    val employees: List<ApplySalaryComponentEmployee>,
+    val allowDuplicates: Boolean = false
+)
+
+@Serializable
+data class ApplySalaryComponentEmployee(
+    val userId: String,
+    val amount: Double? = null,
+    val ratePerHour: Double? = null,
+    val ratePerUnit: Double? = null,
+    val commentFilter: String? = null,
+    val workType: String? = null
+)
+
+@Serializable
 data class CalculateSalaryRequest(
     val userId: String,
     val year: Int,
@@ -121,6 +138,19 @@ private fun validPayrollPeriod(
 
 private fun validateSalaryComponent(body: SalaryComponentDto): String? {
     val pieceUnit = body.pieceUnit.trim().uppercase()
+    if (body.type !in setOf("FIXED", "HOURLY", "PIECE", "BONUS", "PENALTY", "MARGIN_PERCENT", "ROAD")) {
+        return "Unsupported salary component type"
+    }
+    if (body.type == "ROAD" && (!body.amount.isFinite() || body.amount <= 0.0)) {
+        return "A road component requires a positive daily amount"
+    }
+    if (body.type == "HOURLY" && !body.workType.isNullOrBlank() &&
+        body.workType.uppercase() !in setOf("SHOREMONTAGE_RF", "SHOREMONTAGE_RB", "PRODUCTION")) {
+        return "Unsupported hourly work type"
+    }
+    if (body.type != "HOURLY" && !body.workType.isNullOrBlank()) {
+        return "Work type is only valid for hourly components"
+    }
     if (pieceUnit !in setOf("ENTRY", "DAY", "FIXED")) return "Unsupported piece unit"
     if (pieceUnit != "ENTRY" && body.type != "PIECE") {
         return "Piecework units are only valid for piecework components"
@@ -148,6 +178,44 @@ private fun parsePayrollDate(
         ?.let {
             runCatching { KtLocalDate.parse(it) }.getOrNull()
         }
+
+private fun hasDuplicateSalaryComponent(
+    userId: UUID,
+    type: String,
+    projectId: UUID?,
+    subprojectId: UUID?,
+    year: Int,
+    month: Int,
+    excludedComponentId: UUID? = null
+): Boolean {
+    val monthStart = KtLocalDate(year, month, 1)
+    val monthEnd = KtLocalDate(year, month, java.time.YearMonth.of(year, month).lengthOfMonth())
+    return SalaryComponentsTable.selectAll()
+        .where {
+            (SalaryComponentsTable.userId eq userId) and
+                (SalaryComponentsTable.isActive eq true)
+        }
+        .any { row ->
+            val id = row[SalaryComponentsTable.id].value
+            val rowYear = row[SalaryComponentsTable.periodYear]
+            val rowMonth = row[SalaryComponentsTable.periodMonth]
+            val appliesToMonth = if (rowYear == null && rowMonth == null) {
+                SalaryComponentPeriodService.legacyComponentApplies(
+                    row[SalaryComponentsTable.type], year, month
+                )
+            } else {
+                rowYear == year && rowMonth == month
+            }
+            id != excludedComponentId &&
+                appliesToMonth &&
+                row[SalaryComponentsTable.effectiveFrom] <= monthEnd &&
+                (row[SalaryComponentsTable.effectiveTo] == null ||
+                    row[SalaryComponentsTable.effectiveTo]!! >= monthStart) &&
+                row[SalaryComponentsTable.type] == type &&
+                row[SalaryComponentsTable.projectId]?.value == projectId &&
+                row[SalaryComponentsTable.subprojectId]?.value == subprojectId
+        }
+}
 
 private fun currentEmployeeBalance(userId: UUID): Double = EmployeeBalanceTransactionsTable.selectAll().where { EmployeeBalanceTransactionsTable.userId eq userId }.sumOf { it[EmployeeBalanceTransactionsTable.amount].toDouble() }
 
@@ -321,6 +389,7 @@ internal fun Route.payrollRoutes() {
                             ratePerUnit = row[SalaryComponentsTable.ratePerUnit],
                             description = row[SalaryComponentsTable.description],
                             commentFilter = row[SalaryComponentsTable.commentFilter],
+                            workType = row[SalaryComponentsTable.workType],
                             pieceUnit = row[SalaryComponentsTable.pieceUnit],
                             effectiveFrom = row[SalaryComponentsTable.effectiveFrom].toString(),
                             effectiveTo = row[SalaryComponentsTable.effectiveTo]?.toString(),
@@ -475,6 +544,18 @@ internal fun Route.payrollRoutes() {
             if (subprojectId != null && projectId == null) return@post call.respond(HttpStatusCode.BadRequest, "Project is required for subproject")
             if (subprojectId != null && transaction { SubprojectsTable.selectAll().where { (SubprojectsTable.id eq subprojectId) and (SubprojectsTable.projectId eq requireNotNull(projectId)) }.limit(1).none() }) return@post call.respond(HttpStatusCode.BadRequest, "Subproject does not belong to project")
 
+            if (!body.allowDuplicate && transaction {
+                    hasDuplicateSalaryComponent(userId, body.type, projectId, subprojectId, periodYear, periodMonth)
+                }) {
+                return@post call.respond(
+                    HttpStatusCode.Conflict,
+                    mapOf(
+                        "code" to "duplicate_component",
+                        "message" to "Такой компонент уже есть. Всё равно добавить новый компонент?"
+                    )
+                )
+            }
+
             val componentId = UUID.randomUUID()
             transaction {
                 SalaryComponentsTable.insert {
@@ -489,13 +570,15 @@ internal fun Route.payrollRoutes() {
                     it[SalaryComponentsTable.description] = body.description
                     it[SalaryComponentsTable.commentFilter] =
                         if (body.type == "HOURLY" || body.type == "PIECE") body.commentFilter.trim() else ""
+                    it[SalaryComponentsTable.workType] =
+                        if (body.type == "HOURLY") body.workType?.uppercase() else null
                     it[SalaryComponentsTable.pieceUnit] =
                         if (body.type == "PIECE") body.pieceUnit.trim().uppercase() else "ENTRY"
                     it[SalaryComponentsTable.effectiveFrom] = effectiveFrom
                     if (effectiveTo != null) it[SalaryComponentsTable.effectiveTo] = effectiveTo
                     it[SalaryComponentsTable.periodYear] = periodYear
                     it[SalaryComponentsTable.periodMonth] = periodMonth
-                    it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.renew
+                    it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.type == "ROAD" || body.renew
                 }
             }
 
@@ -707,6 +790,8 @@ internal fun Route.payrollRoutes() {
                         it[SalaryComponentsTable.description] = body.description
                         it[SalaryComponentsTable.commentFilter] =
                             if (body.type == "HOURLY" || body.type == "PIECE") body.commentFilter.trim() else ""
+                        it[SalaryComponentsTable.workType] =
+                            if (body.type == "HOURLY") body.workType?.uppercase() else null
                         it[SalaryComponentsTable.pieceUnit] =
                             if (body.type == "PIECE") body.pieceUnit.trim().uppercase() else "ENTRY"
                         it[SalaryComponentsTable.effectiveFrom] = if (effectiveFrom < monthStart) monthStart else effectiveFrom
@@ -714,7 +799,7 @@ internal fun Route.payrollRoutes() {
                         it[SalaryComponentsTable.periodYear] = periodYear
                         it[SalaryComponentsTable.periodMonth] = periodMonth
                         it[SalaryComponentsTable.sourceComponentId] = componentId
-                        it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.renew
+                        it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.type == "ROAD" || body.renew
                         it[SalaryComponentsTable.isActive] = body.isActive
                     }
                     newId
@@ -730,11 +815,13 @@ internal fun Route.payrollRoutes() {
                         it[SalaryComponentsTable.description] = body.description
                         it[SalaryComponentsTable.commentFilter] =
                             if (body.type == "HOURLY" || body.type == "PIECE") body.commentFilter.trim() else ""
+                        it[SalaryComponentsTable.workType] =
+                            if (body.type == "HOURLY") body.workType?.uppercase() else null
                         it[SalaryComponentsTable.pieceUnit] =
                             if (body.type == "PIECE") body.pieceUnit.trim().uppercase() else "ENTRY"
                         it[SalaryComponentsTable.effectiveFrom] = effectiveFrom
                         it[SalaryComponentsTable.effectiveTo] = effectiveTo
-                        it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.renew
+                        it[SalaryComponentsTable.renew] = body.type == "HOURLY" || body.type == "ROAD" || body.renew
                         it[SalaryComponentsTable.isActive] = body.isActive
                     }
                     componentId
