@@ -187,6 +187,7 @@ object SalaryComponentPeriodService {
             it[SalaryComponentsTable.ratePerUnit] = source[SalaryComponentsTable.ratePerUnit]
             it[SalaryComponentsTable.description] = source[SalaryComponentsTable.description]
             it[SalaryComponentsTable.commentFilter] = source[SalaryComponentsTable.commentFilter]
+            it[SalaryComponentsTable.workType] = source[SalaryComponentsTable.workType]
             it[SalaryComponentsTable.pieceUnit] = source[SalaryComponentsTable.pieceUnit]
             it[SalaryComponentsTable.effectiveFrom] = LocalDate(year, month, 1)
             it[SalaryComponentsTable.effectiveTo] = source[SalaryComponentsTable.effectiveTo]
