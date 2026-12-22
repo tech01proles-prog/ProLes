@@ -1142,6 +1142,14 @@ export function PayrollPage() {
                           ? `Минимум рабочих дней: ${c.amount}`
                           : `Требуемых единиц: ${c.amount}`
                         : formatMoney(c.amount)}</div>
+                      {c.type === 'ROAD' && (
+                        <div className="mt-1 text-sm font-bold text-amber-700 dark:text-amber-400">{formatMoney(c.amount)} / день</div>
+                      )}
+                      {c.type === 'HOURLY' && c.workType && (
+                        <div className="mt-1 text-xs font-semibold text-indigo-700 dark:text-indigo-300">
+                          {c.workType === 'SHOREMONTAGE_RF' ? 'Шефмонтаж РФ' : c.workType === 'SHOREMONTAGE_RB' ? 'Шефмонтаж РБ' : 'Производство'}
+                        </div>
+                      )}
                       {c.ratePerHour != null && c.ratePerHour > 0 && (
                         <div className="text-xs text-slate-500 dark:text-slate-400 mt-1">⏱ {formatMoney(c.ratePerHour)}/час</div>
                       )}
@@ -1329,6 +1337,8 @@ export function PayrollPage() {
                           ? `Минимум рабочих дней: ${c.amount}`
                           : `Требуемых единиц: ${c.amount}`
                         : formatMoney(c.amount)}</div>
+                              {c.type === 'ROAD' && <div className="mt-1 text-xs font-bold text-amber-700">{formatMoney(c.amount)} / день</div>}
+                              {c.type === 'HOURLY' && c.workType && <div className="mt-1 text-xs font-semibold text-indigo-700">{c.workType === 'SHOREMONTAGE_RF' ? 'Шефмонтаж РФ' : c.workType === 'SHOREMONTAGE_RB' ? 'Шефмонтаж РБ' : 'Производство'}</div>}
                               {c.ratePerHour != null && c.ratePerHour > 0 && <div className="text-xs text-slate-500">⏱ {formatMoney(c.ratePerHour)}/час</div>}
                               {c.pieceUnit !== 'FIXED' && c.ratePerUnit != null && c.ratePerUnit > 0 && <div className="text-xs text-slate-500">🔨 {formatMoney(c.ratePerUnit)}/{c.pieceUnit === 'DAY' ? 'день' : 'ед.'}</div>}
                               {c.commentFilter && <div className="text-xs text-indigo-600 mt-1">Фильтр: {c.commentFilter}</div>}
@@ -1583,7 +1593,8 @@ function SalaryProjectBreakdown({
 }) {
   const visible = groups || [];
   const pieces = componentBreakdown.filter(line => line.type === 'PIECE' && line.amount > 0);
-  if (!visible.length && !pieces.length) return null;
+  const roadLines = componentBreakdown.filter(line => line.type === 'ROAD' && line.amount > 0);
+  if (!visible.length && !pieces.length && !roadLines.length) return null;
 
   return (
     <div className="mt-4 space-y-3">
@@ -1627,6 +1638,30 @@ function SalaryProjectBreakdown({
           </div>
         </div>
       )}
+      {roadLines.length > 0 && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50/70 overflow-hidden">
+          <div className="border-b border-amber-100 px-4 py-3">
+            <div className="font-bold text-amber-900">🚗 Дорога</div>
+            <div className="mt-0.5 text-xs text-amber-800">Дневная ставка начисляется один раз за каждую дату с отметкой «Дорога».</div>
+          </div>
+          <div className="space-y-2 p-3">
+            {roadLines.map((line) => (
+              <div key={`${line.componentId}:${line.projectId}:${line.subprojectId || 'root'}`} className="flex items-center justify-between gap-3 rounded-lg border border-amber-100 bg-white px-3 py-2">
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-semibold text-slate-800">
+                    {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
+                  </div>
+                  <div className="text-xs font-medium text-slate-700">
+                    {line.units.toLocaleString('ru-RU')} дн. × {formatMoney(line.rate)}/день
+                  </div>
+                </div>
+                <strong className="shrink-0 text-sm font-black text-amber-800">{formatMoney(line.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {pieces.length > 0 && (
         <div className="rounded-xl border border-orange-200 bg-orange-50/70 overflow-hidden">
           <div className="border-b border-orange-100 px-4 py-3">
@@ -1700,11 +1735,13 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
   });
 
   const pieceLines = snapshot.componentBreakdown.filter((line) => line.type === 'PIECE' && line.amount > 0);
+  const roadLines = snapshot.componentBreakdown.filter((line) => line.type === 'ROAD' && line.amount > 0);
   const simpleComponents = snapshot.simpleComponents || [];
   const summaryParts = [
     Math.abs(snapshot.fixed) > 0.005 ? `Фикс ${formatMoney(snapshot.fixed)}` : null,
     Math.abs(snapshot.hourly) > 0.005 ? `Часы ${formatMoney(snapshot.hourly)}` : null,
     Math.abs(snapshot.piece) > 0.005 ? `Сдельная ${formatMoney(snapshot.piece)}` : null,
+    Math.abs(snapshot.road || 0) > 0.005 ? `Дорога ${formatMoney(snapshot.road)}` : null,
     Math.abs(snapshot.bonus) > 0.005 ? `Бонус ${formatMoney(snapshot.bonus)}` : null,
     Math.abs(snapshot.penalty || 0) > 0.005 ? `Штраф −${formatMoney(snapshot.penalty)}` : null,
     Math.abs(snapshot.withholding || 0) > 0.005 ? `Удержано −${formatMoney(snapshot.withholding)}` : null,
@@ -1712,7 +1749,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
   ].filter((part): part is string => part !== null);
 
   return (
-    <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40">
+    <div className="border-t border-slate-200 bg-slate-100/80 px-4 py-4 dark:border-slate-700 dark:bg-slate-950/70">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-700 dark:text-slate-300">
         {summaryParts.map((part) => <span key={part}>{part}</span>)}
         <span className="ml-auto text-sm font-black text-emerald-700 dark:text-emerald-400">
@@ -1722,7 +1759,7 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
 
       {hourlyRows.length > 0 && (
         <div className="mt-3">
-          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Почасовая часть</div>
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-indigo-700 dark:text-indigo-300">Почасовая часть</div>
           <div className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-slate-900">
             {hourlyRows.map((line, index) => (
               <div key={`${line.projectName}:${line.subprojectName}:${line.rate}:${index}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
@@ -1730,12 +1767,33 @@ function PayrollCalculationHistoryDetails({ snapshot }: { snapshot?: SalaryBreak
                   <div className="font-semibold text-slate-800 dark:text-slate-200">
                     {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
                   </div>
-                  <div className="text-slate-500">
+                  <div className="font-medium text-slate-700 dark:text-slate-300">
                     {line.hours.toFixed(1)} ч × {formatMoney(line.rate)}/ч
                     {line.comments.size > 0 ? ` · ${Array.from(line.comments).slice(0, 2).join('; ')}${line.comments.size > 2 ? '…' : ''}` : ''}
                   </div>
                 </div>
-                <strong className="shrink-0 tabular-nums text-slate-800 dark:text-slate-200">{formatMoney(line.amount)}</strong>
+                <strong className="shrink-0 tabular-nums text-indigo-800 dark:text-indigo-300">{formatMoney(line.amount)}</strong>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {roadLines.length > 0 && (
+        <div className="mt-3">
+          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-800 dark:text-amber-300">Дорога</div>
+          <div className="divide-y divide-amber-100 rounded-lg border border-amber-200 bg-amber-50/60 dark:divide-amber-900 dark:border-amber-800 dark:bg-amber-950/20">
+            {roadLines.map((line) => (
+              <div key={`${line.componentId}:${line.projectId}:${line.subprojectId || 'root'}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-800 dark:text-slate-100">
+                    {line.projectName}{line.subprojectName ? ` / ${line.subprojectName}` : ''}
+                  </div>
+                  <div className="font-medium text-slate-700 dark:text-slate-300">
+                    {line.units.toLocaleString('ru-RU')} дн. × {formatMoney(line.rate)}/день
+                  </div>
+                </div>
+                <strong className="shrink-0 tabular-nums text-amber-800 dark:text-amber-300">{formatMoney(line.amount)}</strong>
               </div>
             ))}
           </div>
