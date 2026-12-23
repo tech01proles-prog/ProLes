@@ -100,12 +100,27 @@ data class SalaryComponentDto(
     val type: String = "",
     val amount: Double = 0.0,
     val projectId: String? = null,
+    val subprojectId: String? = null,
+    val subprojectName: String = "",
     val ratePerHour: Double? = null,
     val ratePerUnit: Double? = null,
     val description: String = "",
     val effectiveFrom: String = "",
     val effectiveTo: String? = null,
-    val isActive: Boolean = true
+    val periodYear: Int? = null,
+    val periodMonth: Int? = null,
+    val pieceUnit: String = "ENTRY",
+    val isActive: Boolean = true,
+    val selfSubmitted: Boolean = false
+)
+
+@SuppressLint("UnsafeOptInUsageError")
+@Serializable
+data class SelfPieceComponentRequest(
+    val description: String,
+    val amount: Double,
+    val projectId: String? = null,
+    val subprojectId: String? = null
 )
 
 @SuppressLint("UnsafeOptInUsageError")
