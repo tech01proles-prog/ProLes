@@ -260,7 +260,8 @@ internal fun Route.projectCostRoutes() {
                             isActive =
                                 row[
                                     SalaryComponentsTable.isActive
-                                ]
+                                ],
+                            selfSubmitted = row[SalaryComponentsTable.selfSubmitted]
                         )
                     }
 
