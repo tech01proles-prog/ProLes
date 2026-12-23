@@ -75,8 +75,8 @@ fun MySalaryScreen(
     val year = today.year
     val month = today.monthNumber
     val monthNames = listOf(
-        "января", "февраля", "марта", "апреля", "мая", "июня",
-        "июля", "августа", "сентября", "октября", "ноября", "декабря"
+        "январь", "февраль", "март", "апрель", "май", "июнь",
+        "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"
     )
     val monthLabel = monthNames[month - 1]
 
