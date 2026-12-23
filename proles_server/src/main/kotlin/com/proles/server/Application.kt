@@ -205,6 +205,11 @@ fun Application.module() {
                     row[EmployeeBalanceTransactionsTable.reversedTransactionId] == null &&
                     row[EmployeeBalanceTransactionsTable.id].value !in alreadyReversedIds
             }
+            // Сначала возвращаем прежние погашения (увеличивают баланс), затем снимаем удержания.
+            // Это исключает временный отрицательный баланс посреди сторнирования пары операций.
+            .sortedBy { row ->
+                if (row[EmployeeBalanceTransactionsTable.transactionType] == "REPAYMENT") 0 else 1
+            }
             .forEachIndexed { index, original ->
                 val originalId = original[EmployeeBalanceTransactionsTable.id].value
                 val key = "salary:unpaid-migration:$originalId"
