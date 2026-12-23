@@ -29,6 +29,7 @@ sealed class Screen(val title: String, val icon: ImageVector) {
     object Profile : Screen("Профиль", Icons.Default.Person)
     object Admin : Screen("Управление", Icons.Default.Dashboard)
     object Payroll : Screen("Расчёт ЗП", Icons.Default.Payments)
+    object MySalary : Screen("Моя зарплата", Icons.Default.AccountBalanceWallet)
     object Projects : Screen("Проекты", Icons.Default.Folder)
     object Employees : Screen("Сотрудники", Icons.Default.People)
     object Analytics : Screen("Аналитика", Icons.Default.BarChart)
@@ -193,7 +194,8 @@ fun MainScreen(
                     onNavigateToNotificationSettings = { navigateTo(Screen.NotificationSettings) },
                     onNavigateToMyTickets = { navigateTo(Screen.MyTickets) },  // 🆕
                     onNavigateToStats = { navigateTo(Screen.EmployeeStats) },  // 🆕 Статистика сотрудника
-                    onNavigateToExpensesIncomes = { navigateTo(Screen.ExpensesIncomesList) }  // 🆕 Расходы/Доходы
+                    onNavigateToExpensesIncomes = { navigateTo(Screen.ExpensesIncomesList) },  // 🆕 Расходы/Доходы
+                    onNavigateToMySalary = { navigateTo(Screen.MySalary) }
                 )
 
                 Screen.Admin -> AdminManagementScreen(
@@ -225,6 +227,11 @@ fun MainScreen(
                 Screen.Payroll -> PayrollScreen(
                     viewModel = viewModel,
                     onBack = { goBack() } // 🆕 Передаем возврат назад
+                )
+
+                Screen.MySalary -> MySalaryScreen(
+                    viewModel = viewModel,
+                    onBack = { goBack() }
                 )
 
                 Screen.Employees -> EmployeesScreen(
