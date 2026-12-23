@@ -483,9 +483,6 @@ fun TripDialog(
     var showDatePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
 
-    // 🆕 Размер суточных
-    var perDiemRate by remember { mutableStateOf(trip?.perDiemRate ?: 750.0) }
-
     val formattedDate = "%02d.%02d.%04d".format(date.dayOfMonth, date.monthNumber, date.year)
 
     // 🔥 Активные участники предыдущей командировки (для TRANSFER можно их брать)
@@ -577,7 +574,8 @@ fun TripDialog(
                 Text("Проект:", style = MaterialTheme.typography.labelLarge)
                 OutlinedButton(
                     onClick = { showProjectPicker = true },
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.Folder, null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -589,17 +587,17 @@ fun TripDialog(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
                 if (projectId.isNotBlank()) {
                     OutlinedButton(
                         onClick = { showSubprojectPicker = true },
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Icon(Icons.Default.Folder, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(subprojectName.ifBlank { "Без подпроекта" })
                     }
-                }
-
                 }
 
                 // 🔥 ДАТА
@@ -697,20 +695,6 @@ fun TripDialog(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 1,
                     maxLines = 3
-                )
-
-                // 🆕 РАЗМЕР СУТОЧНЫХ
-                HorizontalDivider()
-                Text("💰 Размер суточных (руб/день)", style = MaterialTheme.typography.labelLarge)
-                OutlinedTextField(
-                    value = perDiemRate.toString(),
-                    onValueChange = { 
-                        perDiemRate = it.toDoubleOrNull() ?: 0.0 
-                    },
-                    placeholder = { Text("750") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                 )
 
                 // 🆕 ПУНКТЫ СЛЕДОВАНИЯ (Drag-and-Drop интерфейс)
@@ -847,7 +831,7 @@ fun TripDialog(
                         notes = notes.trim(),
                         purpose = purpose.trim(),
                         createdAt = trip?.createdAt ?: System.currentTimeMillis(),
-                        perDiemRate = perDiemRate  // 🆕 Размер суточных
+                        perDiemRate = trip?.perDiemRate ?: 750.0
                     )
                     onConfirm(newTrip)
                 },
