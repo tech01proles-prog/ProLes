@@ -1257,7 +1257,7 @@ private fun calculateBalance(rows: List<ResultRow>): Double {
         val amount = row[EmployeeBalanceTransactionsTable.amount].toDouble()
         when (row[EmployeeBalanceTransactionsTable.transactionType]) {
             "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
-            "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+            "REPAYMENT", "ADJUSTMENT_DECREASE" -> -kotlin.math.abs(amount)
             // Legacy RESET records store their signed balance adjustment.
             "RESET" -> amount
             "REVERSAL" -> {
@@ -1265,7 +1265,10 @@ private fun calculateBalance(rows: List<ResultRow>): Double {
                     ?.let { rowsById[it] }
                 when (original?.get(EmployeeBalanceTransactionsTable.transactionType)) {
                     "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
-                    "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+                    "REPAYMENT", "ADJUSTMENT_DECREASE" -> {
+                        val originalAmount = original?.get(EmployeeBalanceTransactionsTable.amount)
+                        if (originalAmount != null && originalAmount.signum() < 0 && amount > 0) amount else -amount
+                    }
                     else -> 0.0
                 }
             }
