@@ -20,16 +20,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 
-val ProlesCanvas = Color(0xFFFAFAFA)
+// High-contrast surfaces and text, shared by every Android screen.
+val ProlesCanvas = Color(0xFFF1F5F9)
 val ProlesSurface = Color(0xFFFFFFFF)
-val ProlesBorder = Color(0xFFE2E8F0)
-val ProlesText = Color(0xFF0F172A)
-val ProlesMuted = Color(0xFF64748B)
-val ProlesPrimary = Color(0xFF10B981)
+val ProlesBorder = Color(0xFFB8C5D4)
+val ProlesText = Color(0xFF0B1220)
+val ProlesMuted = Color(0xFF475569)
+val ProlesPrimary = Color(0xFF047857)
 val ProlesPrimarySoft = Color(0xFFD1FAE5)
-val ProlesSecondary = Color(0xFF059669)
-val ProlesSecondarySoft = Color(0xFFECFDF5)
-val ProlesExpense = Color(0xFFE11D48)
+val ProlesSecondary = Color(0xFF0F766E)
+val ProlesSecondarySoft = Color(0xFFCCFBF1)
+val ProlesExpense = Color(0xFFBE123C)
 val ProlesExpenseSoft = Color(0xFFFFE4E6)
 val ProlesRestSoft = Color(0xFFFFF7ED)
 val ProlesRestText = Color(0xFF7C2D12)
@@ -53,7 +54,7 @@ fun ProlesCard(
         .fillMaxWidth()
         .clip(shape)
         .background(containerColor)
-        .border(1.dp, ProlesBorder, shape)
+        .border(1.5.dp, ProlesBorder, shape)
         .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(16.dp)
     Column(modifier = base, content = content)
@@ -93,7 +94,8 @@ fun ProlesIconBadge(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(10.dp))
-            .background(tint.copy(alpha = 0.10f)),
+            .background(tint.copy(alpha = 0.14f))
+            .border(1.dp, tint.copy(alpha = 0.28f), RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size * 0.5f))
@@ -110,7 +112,8 @@ fun ProlesPill(
     Surface(
         modifier = modifier,
         shape = CircleShape,
-        color = if (selected) tint else tint.copy(alpha = 0.08f)
+        color = if (selected) tint else tint.copy(alpha = 0.13f),
+        border = BorderStroke(1.dp, tint.copy(alpha = if (selected) 0.95f else 0.34f))
     ) {
         Text(
             text,
@@ -196,7 +199,7 @@ fun ProlesCompactAction(
         colors = CardDefaults.cardColors(
             containerColor = tint.copy(alpha = 0.055f)
         ),
-        border = BorderStroke(1.dp, tint.copy(alpha = 0.16f)),
+        border = BorderStroke(1.25.dp, tint.copy(alpha = 0.38f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
@@ -264,7 +267,7 @@ fun ProlesSecondaryButton(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(44.dp),
         shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, ProlesBorder)
+        border = BorderStroke(1.5.dp, ProlesBorder)
     ) {
         if (icon != null) {
             Icon(icon, null, modifier = Modifier.size(18.dp))
@@ -289,7 +292,7 @@ fun ProlesDestructiveButton(
             containerColor = ProlesExpenseSoft,
             contentColor = ProlesExpense
         ),
-        border = BorderStroke(1.dp, ProlesExpense.copy(alpha = 0.15f))
+        border = BorderStroke(1.5.dp, ProlesExpense.copy(alpha = 0.48f))
     ) {
         if (icon != null) {
             Icon(icon, null, modifier = Modifier.size(18.dp))
