@@ -566,19 +566,23 @@ internal fun Route.payrollRoutes() {
             }
 
             val referencesValid = transaction {
-                val projectExists = projectId == null ||
+                val projectExists = projectId?.let { selectedProjectId ->
                     ProjectsTable.selectAll()
-                        .where { ProjectsTable.id eq projectId }
+                        .where { ProjectsTable.id eq selectedProjectId }
                         .limit(1)
                         .any()
-                val subprojectBelongsToProject = subprojectId == null ||
-                    (projectId != null && SubprojectsTable.selectAll()
-                        .where {
-                            (SubprojectsTable.id eq subprojectId) and
-                                (SubprojectsTable.projectId eq projectId)
-                        }
-                        .limit(1)
-                        .any())
+                } ?: true
+                val subprojectBelongsToProject = subprojectId?.let { selectedSubprojectId ->
+                    projectId?.let { selectedProjectId ->
+                        SubprojectsTable.selectAll()
+                            .where {
+                                (SubprojectsTable.id eq selectedSubprojectId) and
+                                    (SubprojectsTable.projectId eq selectedProjectId)
+                            }
+                            .limit(1)
+                            .any()
+                    } ?: false
+                } ?: true
                 projectExists && subprojectBelongsToProject
             }
             if (!referencesValid) {
