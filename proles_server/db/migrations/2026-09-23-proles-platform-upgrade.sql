@@ -677,6 +677,7 @@ SELECT
                 WHEN 'ADJUSTMENT_INCREASE' THEN ebt.amount
                 WHEN 'REPAYMENT' THEN -ABS(ebt.amount)
                 WHEN 'ADJUSTMENT_DECREASE' THEN -ABS(ebt.amount)
+                WHEN 'RESET' THEN ebt.amount
                 WHEN 'REVERSAL' THEN
                     CASE original.transaction_type
                         WHEN 'WITHHOLDING' THEN ebt.amount
