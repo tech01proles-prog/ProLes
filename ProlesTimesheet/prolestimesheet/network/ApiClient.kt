@@ -1750,11 +1750,20 @@ object ApiClient {
             val response = client.get("$BASE_URL/payroll/components/self/piece?year=$year&month=$month") {
                 authToken?.let { header("X-Session-Token", it) }
             }
-            if (response.status == HttpStatusCode.OK) {
+            val responseContentType = response.headers[HttpHeaders.ContentType].orEmpty()
+            if (
+                response.status == HttpStatusCode.OK &&
+                responseContentType.contains("application/json", ignoreCase = true)
+            ) {
                 Result.success(response.body())
             } else {
                 val errorBody = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
-                Result.failure(Exception("Server error ${response.status}: $errorBody"))
+                val reason = if (response.status == HttpStatusCode.OK) {
+                    "Сервер вернул $responseContentType вместо JSON. Обновите серверную версию и проверьте маршрут /api/v1/payroll/components/self/piece."
+                } else {
+                    "HTTP ${response.status}: $errorBody"
+                }
+                Result.failure(Exception(reason))
             }
         } catch (e: Exception) {
             Log.e("ApiClient", "Failed to fetch own piecework components", e)
