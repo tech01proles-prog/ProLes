@@ -72,28 +72,116 @@ fun Application.module() {
         exec("ALTER TABLE salary_components ADD COLUMN IF NOT EXISTS work_type VARCHAR(30)")
         exec("ALTER TABLE salary_records ADD COLUMN IF NOT EXISTS road_amount DOUBLE PRECISION NOT NULL DEFAULT 0")
 
-        // Legacy payroll calculations wrote balance transactions before payment.
-        // Normalize old salary-linked repayment amounts (they were previously signed negative)
-        // and reverse only transactions belonging to salary records that are still unpaid.
-        val legacyBalanceRows = EmployeeBalanceTransactionsTable.selectAll().toList()
-        legacyBalanceRows
-            .filter { row ->
-                val salaryRecordId = row[EmployeeBalanceTransactionsTable.salaryRecordId]?.value
-                val idempotencyKey = row[EmployeeBalanceTransactionsTable.idempotencyKey].orEmpty()
-                salaryRecordId != null &&
-                    idempotencyKey.startsWith("salary:$salaryRecordId:") &&
-                    idempotencyKey.endsWith(":repayment") &&
-                    row[EmployeeBalanceTransactionsTable.transactionType] == "REPAYMENT" &&
-                    row[EmployeeBalanceTransactionsTable.amount].signum() < 0
-            }
-            .forEach { row ->
-                val transactionId = row[EmployeeBalanceTransactionsTable.id].value
-                EmployeeBalanceTransactionsTable.update({ EmployeeBalanceTransactionsTable.id eq transactionId }) {
-                    it[EmployeeBalanceTransactionsTable.amount] =
-                        row[EmployeeBalanceTransactionsTable.amount].abs()
-                }
-            }
+        // Баланс — append-only журнал. Старые REPAYMENT могли хранить сумму отрицательной;
+        // трактуем их по модулю при чтении, не изменяя исторические записи.
+        // Представление и триггер должны использовать ту же семантику, что и Kotlin-код.
+        exec("""
+            CREATE OR REPLACE VIEW employee_balances AS
+            SELECT
+                u.id AS user_id,
+                COALESCE(
+                    SUM(
+                        CASE ebt.transaction_type
+                            WHEN 'WITHHOLDING' THEN ebt.amount
+                            WHEN 'ADJUSTMENT_INCREASE' THEN ebt.amount
+                            WHEN 'REPAYMENT' THEN -ABS(ebt.amount)
+                            WHEN 'ADJUSTMENT_DECREASE' THEN -ABS(ebt.amount)
+                            WHEN 'REVERSAL' THEN
+                                CASE original.transaction_type
+                                    WHEN 'WITHHOLDING' THEN ebt.amount
+                                    WHEN 'ADJUSTMENT_INCREASE' THEN ebt.amount
+                                    WHEN 'REPAYMENT' THEN
+                                        CASE
+                                            WHEN original.amount < 0 AND ebt.amount > 0 THEN ebt.amount
+                                            ELSE -ebt.amount
+                                        END
+                                    WHEN 'ADJUSTMENT_DECREASE' THEN
+                                        CASE
+                                            WHEN original.amount < 0 AND ebt.amount > 0 THEN ebt.amount
+                                            ELSE -ebt.amount
+                                        END
+                                    ELSE 0
+                                END
+                            ELSE 0
+                        END
+                    ),
+                    0
+                )::NUMERIC(14, 2) AS balance
+            FROM users u
+            LEFT JOIN employee_balance_transactions ebt
+                   ON ebt.user_id = u.id
+            LEFT JOIN employee_balance_transactions original
+                   ON original.id = ebt.reversed_transaction_id
+            GROUP BY u.id
+        """.trimIndent())
 
+        exec("""
+            CREATE OR REPLACE FUNCTION prevent_negative_employee_balance()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$DECLARE
+                current_balance NUMERIC(14, 2);
+                delta NUMERIC(14, 2);
+            BEGIN
+                PERFORM 1
+                  FROM users
+                 WHERE id = NEW.user_id
+                 FOR UPDATE;
+
+                SELECT balance
+                  INTO current_balance
+                  FROM employee_balances
+                 WHERE user_id = NEW.user_id;
+
+                delta := CASE NEW.transaction_type
+                    WHEN 'WITHHOLDING' THEN NEW.amount
+                    WHEN 'ADJUSTMENT_INCREASE' THEN NEW.amount
+                    WHEN 'REPAYMENT' THEN -ABS(NEW.amount)
+                    WHEN 'ADJUSTMENT_DECREASE' THEN -ABS(NEW.amount)
+                    WHEN 'REVERSAL' THEN 0
+                    ELSE 0
+                END;
+
+                IF NEW.transaction_type = 'REVERSAL' THEN
+                    SELECT CASE original.transaction_type
+                        WHEN 'WITHHOLDING' THEN NEW.amount
+                        WHEN 'ADJUSTMENT_INCREASE' THEN NEW.amount
+                        WHEN 'REPAYMENT' THEN
+                            CASE
+                                WHEN original.amount < 0 AND NEW.amount > 0 THEN NEW.amount
+                                ELSE -NEW.amount
+                            END
+                        WHEN 'ADJUSTMENT_DECREASE' THEN
+                            CASE
+                                WHEN original.amount < 0 AND NEW.amount > 0 THEN NEW.amount
+                                ELSE -NEW.amount
+                            END
+                        ELSE 0
+                    END
+                    INTO delta
+                    FROM employee_balance_transactions original
+                    WHERE original.id = NEW.reversed_transaction_id
+                      AND original.user_id = NEW.user_id;
+
+                    IF delta IS NULL THEN
+                        RAISE EXCEPTION
+                            'Сторнируемая операция не найдена или относится к другому сотруднику'
+                            USING ERRCODE = '23514';
+                    END IF;
+                END IF;
+
+                IF COALESCE(current_balance, 0) + delta < 0 THEN
+                    RAISE EXCEPTION
+                        'Операция превышает доступный баланс удержаний'
+                        USING ERRCODE = '23514';
+                END IF;
+
+                RETURN NEW;
+            END;$$
+        """.trimIndent())
+
+        // Для неоплаченных старых расчётов сторнируем предварительные операции.
+        // Сумма сторно отрицательная независимо от исходного знака старого REPAYMENT.
         val unpaidSalaryIds = SalaryRecordsTable.selectAll()
             .toList()
             .filter { it[SalaryRecordsTable.status].lowercase() != "paid" }
@@ -133,7 +221,7 @@ fun Application.module() {
                             original[EmployeeBalanceTransactionsTable.salaryRecordId]
                         it[EmployeeBalanceTransactionsTable.transactionType] = "REVERSAL"
                         it[EmployeeBalanceTransactionsTable.amount] =
-                            original[EmployeeBalanceTransactionsTable.amount].negate()
+                            original[EmployeeBalanceTransactionsTable.amount].abs().negate()
                         it[EmployeeBalanceTransactionsTable.comment] =
                             "Отмена неподтверждённой операции предварительного расчёта"
                         it[EmployeeBalanceTransactionsTable.createdBy] =
