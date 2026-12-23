@@ -41,6 +41,7 @@ fun ProfileScreen(
     onNavigateToMyTickets: () -> Unit,
     onNavigateToStats: () -> Unit,
     onNavigateToExpensesIncomes: () -> Unit,
+    onNavigateToMySalary: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val scroll = rememberScrollState()
@@ -285,6 +286,15 @@ fun ProfileScreen(
                 Modifier.weight(1f)
             )
         }
+
+        ProlesCompactAction(
+            Icons.Default.Payments,
+            "Моя зарплата",
+            "Ваши сдельные работы",
+            ProlesPrimary,
+            onNavigateToMySalary,
+            Modifier.fillMaxWidth()
+        )
 
         ProlesSecondaryButton(
             text = "Настройки уведомлений",
