@@ -50,6 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.BeachAccess
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
@@ -600,7 +601,7 @@ fun TimesheetScreen(
                 currentTotalHours + enteredHours <= 24.0
 
         AlertDialog(
-            onDismissRequest = { showHoursDialog = false },
+            onDismissRequest = { showHoursDialog = false; clearAll() },
             icon = {
                 Surface(shape = RoundedCornerShape(16.dp), color = ProlesPrimarySoft) {
                     Icon(Icons.Default.AccessTime, contentDescription = null, tint = ProlesPrimary, modifier = Modifier.padding(10.dp).size(24.dp))
@@ -737,7 +738,7 @@ fun TimesheetScreen(
                 ) { Text("Добавить") }
             },
             dismissButton = {
-                TextButton(onClick = { showHoursDialog = false }) { Text("Отмена") }
+                TextButton(onClick = { showHoursDialog = false; clearAll() }) { Text("Отмена") }
             },
             shape = RoundedCornerShape(28.dp),
             containerColor = ProlesSurface,
@@ -1159,7 +1160,11 @@ fun TimesheetScreen(
                         onClick = { showExpenseCategoryPicker = true },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.Folder, null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            if (expenseCategory == "WITHOUT_RECEIPT") Icons.Default.Block else Icons.Default.Receipt,
+                            null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             if (expenseCategory == "WITHOUT_RECEIPT") "Без чека" else "С чеком"
@@ -1496,12 +1501,9 @@ fun TimesheetScreen(
         var showIncomeProjectPicker by remember { mutableStateOf(false) }
         var showIncomeSubprojectPicker by remember { mutableStateOf(false) }
         
-        // 🆕 Поля для типа, категории и подкатегории дохода
+        // Тип поступления оставлен для совместимости: хоз.нужды, карта или наличные.
         var incomeType by remember { mutableStateOf("HOUSEHOLD") }
-        var incomeCategory by remember { mutableStateOf("SALARY") }
-        var incomeSubcategory by remember { mutableStateOf<String?>(null) }
         var showIncomeTypePicker by remember { mutableStateOf(false) }
-        var showIncomeCategoryPicker by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { showIncomeDialog = false },
@@ -1543,25 +1545,6 @@ fun TimesheetScreen(
                             incomeTypeLabel(incomeType)
                         )
                     }
-                    
-                    // 🔹 Выбор надкатегории
-                    OutlinedButton(
-                        onClick = { showIncomeCategoryPicker = true },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Folder, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            when (incomeCategory) {
-                                "SALARY" -> "💰 Зарплата"
-                                "BONUS" -> "🎁 Бонус"
-                                "GIFT" -> "🎄 Подарок"
-                                "OTHER" -> "📦 Прочее"
-                                else -> incomeCategory
-                            }
-                        )
-                    }
-
                     OutlinedTextField(
                         value = incomeName,
                         onValueChange = { incomeName = it },
@@ -1604,8 +1587,8 @@ fun TimesheetScreen(
                                 amount = amount,
                                 currency = incomeCurrency,
                                 type = incomeType,
-                                category = incomeCategory,
-                                subcategory = incomeType,
+                                category = "OTHER",
+                                subcategory = null,
                                 subprojectId = incomeSubprojectId,
                                 subprojectName = incomeSubprojectName
                             )
@@ -1661,55 +1644,6 @@ fun TimesheetScreen(
             )
         }
         
-        // 📂 Диалог выбора надкатегории дохода
-        if (showIncomeCategoryPicker) {
-            AlertDialog(
-                onDismissRequest = { showIncomeCategoryPicker = false },
-                title = { Text("Выберите категорию дохода") },
-                text = {
-                    LazyColumn {
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    incomeCategory = "SALARY"
-                                    incomeSubcategory = null
-                                    showIncomeCategoryPicker = false
-                                }.padding(vertical = 12.dp)
-                            ) { Text("💰 Зарплата", style = MaterialTheme.typography.bodyMedium) }
-                        }
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    incomeCategory = "BONUS"
-                                    incomeSubcategory = null
-                                    showIncomeCategoryPicker = false
-                                }.padding(vertical = 12.dp)
-                            ) { Text("🎁 Бонус", style = MaterialTheme.typography.bodyMedium) }
-                        }
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    incomeCategory = "GIFT"
-                                    incomeSubcategory = null
-                                    showIncomeCategoryPicker = false
-                                }.padding(vertical = 12.dp)
-                            ) { Text("🎄 Подарок", style = MaterialTheme.typography.bodyMedium) }
-                        }
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    incomeCategory = "OTHER"
-                                    incomeSubcategory = null
-                                    showIncomeCategoryPicker = false
-                                }.padding(vertical = 12.dp)
-                            ) { Text("📦 Прочее", style = MaterialTheme.typography.bodyMedium) }
-                        }
-                    }
-                },
-                confirmButton = {}
-            )
-        }
-
         if (showIncomeProjectPicker) {
             AlertDialog(
                 onDismissRequest = { showIncomeProjectPicker = false },
