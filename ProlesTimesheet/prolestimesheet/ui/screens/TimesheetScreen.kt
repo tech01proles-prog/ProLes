@@ -1587,7 +1587,7 @@ fun TimesheetScreen(
                                 amount = amount,
                                 currency = incomeCurrency,
                                 type = incomeType,
-                                category = "OTHER",
+                                category = "WITH_RECEIPT",
                                 subcategory = null,
                                 subprojectId = incomeSubprojectId,
                                 subprojectName = incomeSubprojectName
