@@ -364,6 +364,7 @@ object SalaryComponentsTable : UUIDTable("salary_components") {
     val sourceComponentId = uuid("source_component_id").nullable()
     val renew = bool("renew").default(false)
     val isActive = bool("is_active").default(true)
+    val selfSubmitted = bool("self_submitted").default(false)
 
     init {
         uniqueIndex("salary_components_source_period_uidx", sourceComponentId, periodYear, periodMonth)
