@@ -84,6 +84,9 @@ ALTER TABLE tickets
 ALTER TABLE salary_components
     ADD COLUMN IF NOT EXISTS subproject_id UUID;
 
+ALTER TABLE salary_components
+    ADD COLUMN IF NOT EXISTS self_submitted BOOLEAN NOT NULL DEFAULT FALSE;
+
 DO $$BEGIN
     IF NOT EXISTS (
         SELECT 1
