@@ -70,6 +70,7 @@ fun Application.module() {
         exec("ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS work_type VARCHAR(20)")
         exec("ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS is_road BOOLEAN NOT NULL DEFAULT FALSE")
         exec("ALTER TABLE salary_components ADD COLUMN IF NOT EXISTS work_type VARCHAR(30)")
+        exec("ALTER TABLE salary_components ADD COLUMN IF NOT EXISTS self_submitted BOOLEAN NOT NULL DEFAULT FALSE")
         exec("ALTER TABLE salary_records ADD COLUMN IF NOT EXISTS road_amount DOUBLE PRECISION NOT NULL DEFAULT 0")
 
         // Employee balance is an append-only ledger. Legacy negative repayments
