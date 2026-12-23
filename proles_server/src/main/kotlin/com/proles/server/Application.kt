@@ -170,7 +170,12 @@ fun Application.module() {
                     END IF;
                 END IF;
 
-                IF COALESCE(current_balance, 0) + delta < 0 THEN
+                -- Startup reversal rows cancel legacy unpaid preview operations as one atomic batch.
+                -- Do not reject an intermediate negative balance while that batch is being applied.
+                IF NOT (
+                    NEW.transaction_type = 'REVERSAL'
+                    AND COALESCE(NEW.idempotency_key, '') LIKE 'salary:unpaid-migration:%'
+                ) AND COALESCE(current_balance, 0) + delta < 0 THEN
                     RAISE EXCEPTION
                         'Операция превышает доступный баланс удержаний'
                         USING ERRCODE = '23514';
