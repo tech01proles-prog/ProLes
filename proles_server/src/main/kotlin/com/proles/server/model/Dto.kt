@@ -367,7 +367,8 @@ data class SalaryComponentDto(
     val workType: String? = null,
     val allowDuplicate: Boolean = false,
     val pieceUnit: String = "ENTRY",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val selfSubmitted: Boolean = false
 )
 
 @Serializable
