@@ -893,6 +893,13 @@ class TimeRepository(val context: Context, private val apiClient: ApiClient = Ap
             }
     }
 
+    suspend fun fetchMyPieceComponents(year: Int, month: Int): Result<List<SalaryComponentDto>> =
+        apiClient.fetchMyPieceComponents(year, month)
+
+    suspend fun createMyPieceComponent(
+        request: com.example.prolestimesheet.network.SelfPieceComponentRequest
+    ): Result<Unit> = apiClient.createMyPieceComponent(request)
+
     @OptIn(DelicateCoroutinesApi::class)
     fun addSalaryComponent(component: SalaryComponentDto, userId: String) {  // ✅ SalaryComponentDto
         CoroutineScope(Dispatchers.IO).launch {
