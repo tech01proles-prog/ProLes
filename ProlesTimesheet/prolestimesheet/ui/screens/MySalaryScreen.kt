@@ -375,6 +375,13 @@ fun MySalaryScreen(
                         }
                     }
 
+                    if (errorMessage.isNotBlank()) {
+                        Text(
+                            errorMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Text(
                         "Компонент будет добавлен в расчёт за текущий месяц. Руководитель сможет изменить или убрать его при расчёте зарплаты.",
                         style = MaterialTheme.typography.bodySmall,
