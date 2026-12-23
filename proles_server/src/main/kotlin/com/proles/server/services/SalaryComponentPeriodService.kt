@@ -196,6 +196,7 @@ object SalaryComponentPeriodService {
             it[SalaryComponentsTable.sourceComponentId] = sourceId
             it[SalaryComponentsTable.renew] = source[SalaryComponentsTable.renew]
             it[SalaryComponentsTable.isActive] = true
+            it[SalaryComponentsTable.selfSubmitted] = source[SalaryComponentsTable.selfSubmitted]
         }
         return SalaryComponentsTable.selectAll()
             .where { SalaryComponentsTable.id eq id }
