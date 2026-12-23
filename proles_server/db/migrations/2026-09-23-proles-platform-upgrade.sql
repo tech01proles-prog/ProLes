@@ -675,14 +675,22 @@ SELECT
             CASE ebt.transaction_type
                 WHEN 'WITHHOLDING' THEN ebt.amount
                 WHEN 'ADJUSTMENT_INCREASE' THEN ebt.amount
-                WHEN 'REPAYMENT' THEN -ebt.amount
-                WHEN 'ADJUSTMENT_DECREASE' THEN -ebt.amount
+                WHEN 'REPAYMENT' THEN -ABS(ebt.amount)
+                WHEN 'ADJUSTMENT_DECREASE' THEN -ABS(ebt.amount)
                 WHEN 'REVERSAL' THEN
                     CASE original.transaction_type
-                        WHEN 'WITHHOLDING' THEN -ebt.amount
-                        WHEN 'ADJUSTMENT_INCREASE' THEN -ebt.amount
-                        WHEN 'REPAYMENT' THEN ebt.amount
-                        WHEN 'ADJUSTMENT_DECREASE' THEN ebt.amount
+                        WHEN 'WITHHOLDING' THEN ebt.amount
+                        WHEN 'ADJUSTMENT_INCREASE' THEN ebt.amount
+                        WHEN 'REPAYMENT' THEN
+                            CASE
+                                WHEN original.amount < 0 AND ebt.amount > 0 THEN ebt.amount
+                                ELSE -ebt.amount
+                            END
+                        WHEN 'ADJUSTMENT_DECREASE' THEN
+                            CASE
+                                WHEN original.amount < 0 AND ebt.amount > 0 THEN ebt.amount
+                                ELSE -ebt.amount
+                            END
                         ELSE 0
                     END
                 ELSE 0
@@ -721,18 +729,26 @@ BEGIN
     delta := CASE NEW.transaction_type
         WHEN 'WITHHOLDING' THEN NEW.amount
         WHEN 'ADJUSTMENT_INCREASE' THEN NEW.amount
-        WHEN 'REPAYMENT' THEN -NEW.amount
-        WHEN 'ADJUSTMENT_DECREASE' THEN -NEW.amount
+        WHEN 'REPAYMENT' THEN -ABS(NEW.amount)
+        WHEN 'ADJUSTMENT_DECREASE' THEN -ABS(NEW.amount)
         WHEN 'REVERSAL' THEN 0
         ELSE 0
     END;
 
     IF NEW.transaction_type = 'REVERSAL' THEN
         SELECT CASE original.transaction_type
-            WHEN 'WITHHOLDING' THEN -NEW.amount
-            WHEN 'ADJUSTMENT_INCREASE' THEN -NEW.amount
-            WHEN 'REPAYMENT' THEN NEW.amount
-            WHEN 'ADJUSTMENT_DECREASE' THEN NEW.amount
+            WHEN 'WITHHOLDING' THEN NEW.amount
+            WHEN 'ADJUSTMENT_INCREASE' THEN NEW.amount
+            WHEN 'REPAYMENT' THEN
+                CASE
+                    WHEN original.amount < 0 AND NEW.amount > 0 THEN NEW.amount
+                    ELSE -NEW.amount
+                END
+            WHEN 'ADJUSTMENT_DECREASE' THEN
+                CASE
+                    WHEN original.amount < 0 AND NEW.amount > 0 THEN NEW.amount
+                    ELSE -NEW.amount
+                END
             ELSE 0
         END
         INTO delta
