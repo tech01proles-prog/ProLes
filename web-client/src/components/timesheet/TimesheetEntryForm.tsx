@@ -46,6 +46,14 @@ const FIELD_CLASS_NAME = [
   'dark:border-slate-700 dark:bg-slate-950 dark:text-white',
 ].join(' ');
 
+const WORK_TYPE_OPTION_CLASS = (selected: boolean) => [
+  'min-w-0 rounded-xl border px-2 py-3 text-center text-xs font-semibold transition-colors sm:text-sm',
+  'focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-indigo-500/20',
+  selected
+    ? 'border-indigo-600 bg-indigo-50 text-indigo-700 dark:border-indigo-400 dark:bg-indigo-500/15 dark:text-indigo-200'
+    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-900',
+].join(' ');
+
 export function TimesheetEntryForm({
   projects,
   subprojects,
@@ -170,32 +178,43 @@ export function TimesheetEntryForm({
           />
         </label>
 
-        <label>
-          <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">Вид работы</span>
-          <select
-            value={value.workType}
-            onChange={(event) => updateField('workType', event.target.value)}
-            className={FIELD_CLASS_NAME}
-            disabled={submitting || value.isRoad}
-          >
-            <option value="SHOREMONTAGE">Шефмонтаж</option>
-            <option value="PRODUCTION">Производство</option>
-          </select>
-        </label>
-
-        <label className="flex items-center gap-3 rounded-xl border border-slate-200 px-3.5 py-3 dark:border-slate-700">
-          <input
-            type="checkbox"
-            checked={value.isRoad}
-            onChange={(event) => setValue((current) => ({ ...current, isRoad: event.target.checked }))}
-            disabled={submitting}
-            className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-          />
-          <span>
-            <span className="block text-sm font-semibold text-slate-700 dark:text-slate-200">Дорога</span>
-            <span className="block text-xs text-slate-500 dark:text-slate-400">Начислить дневную ставку дороги за эту дату</span>
-          </span>
-        </label>
+        <fieldset className="sm:col-span-2 min-w-0">
+          <legend className="text-sm font-semibold text-slate-700 dark:text-slate-200">Вид работы</legend>
+          <div role="group" aria-label="Вид работы" className="mt-1.5 grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              aria-pressed={!value.isRoad && value.workType === 'SHOREMONTAGE'}
+              onClick={() => setValue((current) => ({ ...current, workType: 'SHOREMONTAGE', isRoad: false }))}
+              className={WORK_TYPE_OPTION_CLASS(!value.isRoad && value.workType === 'SHOREMONTAGE')}
+              disabled={submitting}
+            >
+              Шефмонтаж
+            </button>
+            <button
+              type="button"
+              aria-pressed={!value.isRoad && value.workType === 'PRODUCTION'}
+              onClick={() => setValue((current) => ({ ...current, workType: 'PRODUCTION', isRoad: false }))}
+              className={WORK_TYPE_OPTION_CLASS(!value.isRoad && value.workType === 'PRODUCTION')}
+              disabled={submitting}
+            >
+              Производство
+            </button>
+            <button
+              type="button"
+              aria-pressed={value.isRoad}
+              onClick={() => setValue((current) => ({ ...current, isRoad: true }))}
+              className={WORK_TYPE_OPTION_CLASS(value.isRoad)}
+              disabled={submitting}
+            >
+              Дорога
+            </button>
+          </div>
+          {value.isRoad && (
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              За эту дату будет начислена дневная ставка дороги.
+            </p>
+          )}
+        </fieldset>
 
         <label className="sm:col-span-2">
           <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">
