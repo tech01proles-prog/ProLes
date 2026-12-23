@@ -656,28 +656,48 @@ fun TimesheetScreen(
                     )
 
                     Text("Вид работы", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         FilterChip(
-                            selected = workType == "SHOREMONTAGE",
-                            onClick = { workType = "SHOREMONTAGE" },
-                            enabled = !isRoad,
-                            label = { Text("Шефмонтаж") }
+                            modifier = Modifier.weight(1f),
+                            selected = !isRoad && workType == "SHOREMONTAGE",
+                            onClick = {
+                                workType = "SHOREMONTAGE"
+                                isRoad = false
+                            },
+                            label = {
+                                Text("Шефмонтаж", fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center)
+                            }
                         )
                         FilterChip(
-                            selected = workType == "PRODUCTION",
-                            onClick = { workType = "PRODUCTION" },
-                            enabled = !isRoad,
-                            label = { Text("Производство") }
+                            modifier = Modifier.weight(1f),
+                            selected = !isRoad && workType == "PRODUCTION",
+                            onClick = {
+                                workType = "PRODUCTION"
+                                isRoad = false
+                            },
+                            label = {
+                                Text("Производство", fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center)
+                            }
+                        )
+                        FilterChip(
+                            modifier = Modifier.weight(1f),
+                            selected = isRoad,
+                            onClick = { isRoad = true },
+                            label = {
+                                Text("Дорога", fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
+                            }
                         )
                     }
-                    FilterChip(
-                        selected = isRoad,
-                        onClick = { isRoad = !isRoad },
-                        label = { Text("Дорога") },
-                        leadingIcon = if (isRoad) {
-                            { Icon(Icons.Default.CheckCircle, contentDescription = null) }
-                        } else null
-                    )
+                    if (isRoad) {
+                        Text(
+                            "За эту дату будет начислена дневная ставка дороги.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ProlesMuted
+                        )
+                    }
 
                     OutlinedTextField(
                         value = comment,
