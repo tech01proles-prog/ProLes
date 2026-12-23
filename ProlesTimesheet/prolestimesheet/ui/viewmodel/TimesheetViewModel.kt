@@ -10,6 +10,7 @@ import com.example.prolestimesheet.data.LocalDataStore
 import com.example.prolestimesheet.model.*
 import com.example.prolestimesheet.network.ApiClient
 import com.example.prolestimesheet.network.SalaryComponentDto
+import com.example.prolestimesheet.network.SelfPieceComponentRequest
 import com.example.prolestimesheet.repository.TimeRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -79,6 +80,12 @@ class TimesheetViewModel(val repository: TimeRepository) : ViewModel() {
     // 💰 Методы для зарплаты
     val salaryComponents: StateFlow<List<com.example.prolestimesheet.network.SalaryComponentDto>> = repository.salaryComponentsFlow
     val salaryBreakdown: StateFlow<com.example.prolestimesheet.network.SalaryBreakdownResponse?> = repository.salaryBreakdownFlow  // ✅ Делегируем к Repository
+
+    suspend fun fetchMyPieceComponents(year: Int, month: Int) =
+        repository.fetchMyPieceComponents(year, month)
+
+    suspend fun createMyPieceComponent(request: SelfPieceComponentRequest) =
+        repository.createMyPieceComponent(request)
 
     fun loadSalaryComponents(userId: String) {
         viewModelScope.launch {
