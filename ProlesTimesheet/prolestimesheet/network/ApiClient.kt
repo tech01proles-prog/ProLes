@@ -1745,6 +1745,42 @@ object ApiClient {
         }
     }
 
+    suspend fun fetchMyPieceComponents(year: Int, month: Int): Result<List<SalaryComponentDto>> {
+        return try {
+            val response = client.get("$BASE_URL/payroll/components/self/piece?year=$year&month=$month") {
+                authToken?.let { header("X-Session-Token", it) }
+            }
+            if (response.status == HttpStatusCode.OK) {
+                Result.success(response.body())
+            } else {
+                val errorBody = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
+                Result.failure(Exception("Server error ${response.status}: $errorBody"))
+            }
+        } catch (e: Exception) {
+            Log.e("ApiClient", "Failed to fetch own piecework components", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createMyPieceComponent(request: SelfPieceComponentRequest): Result<Unit> {
+        return try {
+            val response = client.post("$BASE_URL/payroll/components/self/piece") {
+                contentType(ContentType.Application.Json)
+                authToken?.let { header("X-Session-Token", it) }
+                setBody(request)
+            }
+            if (response.status == HttpStatusCode.Created || response.status == HttpStatusCode.OK) {
+                Result.success(Unit)
+            } else {
+                val errorBody = runCatching { response.bodyAsText() }.getOrNull().orEmpty()
+                Result.failure(Exception("Server error ${response.status}: $errorBody"))
+            }
+        } catch (e: Exception) {
+            Log.e("ApiClient", "Failed to create own piecework component", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun createSalaryComponent(component: SalaryComponentDto): Result<Map<String, String>> {
         return try {
             Log.d("ApiClient", "📡 createSalaryComponent: type=${component.type}, userId=${component.userId}, amount=${component.amount}")
