@@ -120,7 +120,7 @@ fun Application.module() {
             CREATE OR REPLACE FUNCTION prevent_negative_employee_balance()
             RETURNS TRIGGER
             LANGUAGE plpgsql
-            AS ${'
+            AS ${'$'}${'$'}DECLARE
                 current_balance NUMERIC(14, 2);
                 delta NUMERIC(14, 2);
             BEGIN
@@ -178,7 +178,7 @@ fun Application.module() {
                 END IF;
 
                 RETURN NEW;
-            END;${'
+            END;${'$'}${'$'}
 
         // Для неоплаченных старых расчётов сторнируем предварительные операции.
         // Сумма сторно отрицательная независимо от исходного знака старого REPAYMENT.
