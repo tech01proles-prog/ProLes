@@ -553,7 +553,14 @@ fun Application.module() {
 
         // 🆕 Раздача статики веб-клиента
         staticFiles("/", File("web-client/dist")) {
-            default("index.html") // 🔥 Ключевой момент для SPA!
+            // Never let the SPA index.html answer an unknown API URL.
+            // Otherwise an old/missing API route returns 200 text/html and mobile clients
+            // attempt to deserialize the frontend page as JSON.
+            filter { call ->
+                val requestPath = call.request.uri.substringBefore('?')
+                requestPath == "/api" || requestPath.startsWith("/api/")
+            }
+            default("index.html") // SPA fallback applies only to frontend routes.
         }
     }
 }
