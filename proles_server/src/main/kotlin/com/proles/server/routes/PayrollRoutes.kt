@@ -246,7 +246,7 @@ private fun currentEmployeeBalance(userId: UUID): Double {
         val amount = row[EmployeeBalanceTransactionsTable.amount].toDouble()
         when (row[EmployeeBalanceTransactionsTable.transactionType]) {
             "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
-            "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+            "REPAYMENT", "ADJUSTMENT_DECREASE" -> -kotlin.math.abs(amount)
             // Legacy RESET rows already store the signed adjustment amount.
             "RESET" -> amount
             "REVERSAL" -> {
@@ -254,7 +254,10 @@ private fun currentEmployeeBalance(userId: UUID): Double {
                     ?.let { rowsById[it] }
                 when (original?.get(EmployeeBalanceTransactionsTable.transactionType)) {
                     "WITHHOLDING", "ADJUSTMENT_INCREASE" -> amount
-                    "REPAYMENT", "ADJUSTMENT_DECREASE" -> -amount
+                    "REPAYMENT", "ADJUSTMENT_DECREASE" -> {
+                        val originalAmount = original?.get(EmployeeBalanceTransactionsTable.amount)
+                        if (originalAmount != null && originalAmount.signum() < 0 && amount > 0) amount else -amount
+                    }
                     else -> 0.0
                 }
             }
@@ -305,7 +308,7 @@ private fun reverseSalaryBalanceTransactions(
             it[EmployeeBalanceTransactionsTable.salaryRecordId] =
                 salaryRecordId
             it[transactionType] = "REVERSAL"
-            it[amount] = originalAmount.negate()
+            it[amount] = originalAmount.abs().negate()
             it[comment] =
                 "$reason: $originalType, операция $originalId"
             it[EmployeeBalanceTransactionsTable.createdBy] = createdBy
