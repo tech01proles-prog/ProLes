@@ -61,6 +61,14 @@ data class CopySalaryComponentsRequest(
 )
 
 @Serializable
+data class SelfPieceComponentRequest(
+    val description: String,
+    val amount: Double,
+    val projectId: String? = null,
+    val subprojectId: String? = null
+)
+
+@Serializable
 data class ApplySalaryComponentRequest(
     val sourceComponentId: String,
     val employees: List<ApplySalaryComponentEmployee>,
@@ -448,11 +456,162 @@ internal fun Route.payrollRoutes() {
                             periodMonth = row[SalaryComponentsTable.periodMonth],
                             sourceComponentId = row[SalaryComponentsTable.sourceComponentId]?.toString(),
                             renew = row[SalaryComponentsTable.renew],
-                            isActive = row[SalaryComponentsTable.isActive]
+                            isActive = row[SalaryComponentsTable.isActive],
+                            selfSubmitted = row[SalaryComponentsTable.selfSubmitted]
                         )
                     }
             }
             call.respond(HttpStatusCode.OK, components)
+        }
+
+        // Employee self-service: return ONLY components personally submitted by the signed-in employee.
+        // This endpoint deliberately does not accept a userId and never returns employer-configured rates.
+        get("/components/self/piece") {
+            val session = call.checkPayrollSession() ?: return@get
+            val today = JavaLocalDate.now()
+            val year = call.request.queryParameters["year"]?.toIntOrNull() ?: today.year
+            val month = call.request.queryParameters["month"]?.toIntOrNull() ?: today.monthValue
+            if (!validPayrollPeriod(year, month)) {
+                return@get call.respond(HttpStatusCode.BadRequest, "Invalid payroll period")
+            }
+
+            val monthStart = KtLocalDate(year, month, 1)
+            val monthEnd = KtLocalDate(
+                year,
+                month,
+                java.time.YearMonth.of(year, month).lengthOfMonth()
+            )
+            val components = transaction {
+                SalaryComponentsTable.selectAll()
+                    .where {
+                        (SalaryComponentsTable.userId eq session.userId) and
+                            (SalaryComponentsTable.selfSubmitted eq true) and
+                            (SalaryComponentsTable.type eq "PIECE") and
+                            (SalaryComponentsTable.pieceUnit eq "FIXED") and
+                            (SalaryComponentsTable.isActive eq true)
+                    }
+                    .toList()
+                    .filter { row ->
+                        val componentYear = row[SalaryComponentsTable.periodYear]
+                        val componentMonth = row[SalaryComponentsTable.periodMonth]
+                        componentYear == year &&
+                            componentMonth == month &&
+                            row[SalaryComponentsTable.effectiveFrom] <= monthEnd &&
+                            (row[SalaryComponentsTable.effectiveTo] == null ||
+                                row[SalaryComponentsTable.effectiveTo]!! >= monthStart)
+                    }
+                    .sortedByDescending { it[SalaryComponentsTable.id].value.toString() }
+                    .map { row ->
+                        val subprojectId = row[SalaryComponentsTable.subprojectId]?.value
+                        SalaryComponentDto(
+                            id = row[SalaryComponentsTable.id].value.toString(),
+                            userId = session.userId.toString(),
+                            type = "PIECE",
+                            amount = row[SalaryComponentsTable.amount],
+                            projectId = row[SalaryComponentsTable.projectId]?.value?.toString(),
+                            subprojectId = subprojectId?.toString(),
+                            subprojectName = subprojectId?.let { id ->
+                                SubprojectsTable.selectAll()
+                                    .where { SubprojectsTable.id eq id }
+                                    .limit(1)
+                                    .singleOrNull()
+                                    ?.get(SubprojectsTable.name)
+                            }.orEmpty(),
+                            description = row[SalaryComponentsTable.description],
+                            effectiveFrom = row[SalaryComponentsTable.effectiveFrom].toString(),
+                            effectiveTo = row[SalaryComponentsTable.effectiveTo]?.toString(),
+                            periodYear = row[SalaryComponentsTable.periodYear],
+                            periodMonth = row[SalaryComponentsTable.periodMonth],
+                            pieceUnit = "FIXED",
+                            isActive = true,
+                            selfSubmitted = true
+                        )
+                    }
+            }
+            call.respond(HttpStatusCode.OK, components)
+        }
+
+        // Employee may submit only their own fixed piecework item. Identity and period are server-owned.
+        post("/components/self/piece") {
+            val session = call.checkPayrollSession() ?: return@post
+            val body = runCatching { call.receive<SelfPieceComponentRequest>() }
+                .getOrElse {
+                    return@post call.respond(HttpStatusCode.BadRequest, "Invalid JSON: ${it.message}")
+                }
+            val description = body.description.trim()
+            if (description.isBlank() || description.length > 500) {
+                return@post call.respond(
+                    HttpStatusCode.BadRequest,
+                    "Укажите описание сдельной работы (до 500 символов)"
+                )
+            }
+            if (!body.amount.isFinite() || body.amount <= 0.0) {
+                return@post call.respond(HttpStatusCode.BadRequest, "Сумма должна быть больше нуля")
+            }
+
+            val projectId = if (body.projectId.isNullOrBlank()) {
+                null
+            } else {
+                runCatching { UUID.fromString(body.projectId) }.getOrNull()
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid projectId")
+            }
+            val subprojectId = if (body.subprojectId.isNullOrBlank()) {
+                null
+            } else {
+                runCatching { UUID.fromString(body.subprojectId) }.getOrNull()
+                    ?: return@post call.respond(HttpStatusCode.BadRequest, "Invalid subprojectId")
+            }
+            if (subprojectId != null && projectId == null) {
+                return@post call.respond(HttpStatusCode.BadRequest, "Для подпроекта необходимо выбрать проект")
+            }
+
+            val referencesValid = transaction {
+                val projectExists = projectId == null ||
+                    ProjectsTable.selectAll()
+                        .where { ProjectsTable.id eq projectId }
+                        .limit(1)
+                        .any()
+                val subprojectBelongsToProject = subprojectId == null ||
+                    (projectId != null && SubprojectsTable.selectAll()
+                        .where {
+                            (SubprojectsTable.id eq subprojectId) and
+                                (SubprojectsTable.projectId eq projectId)
+                        }
+                        .limit(1)
+                        .any())
+                projectExists && subprojectBelongsToProject
+            }
+            if (!referencesValid) {
+                return@post call.respond(HttpStatusCode.BadRequest, "Проект или подпроект не найден")
+            }
+
+            val today = JavaLocalDate.now()
+            val year = today.year
+            val month = today.monthValue
+            val monthStart = KtLocalDate(year, month, 1)
+            val componentId = UUID.randomUUID()
+            transaction {
+                SalaryComponentsTable.insert {
+                    it[SalaryComponentsTable.id] = componentId
+                    it[SalaryComponentsTable.userId] = session.userId
+                    it[SalaryComponentsTable.type] = "PIECE"
+                    it[SalaryComponentsTable.amount] = body.amount
+                    if (projectId != null) it[SalaryComponentsTable.projectId] = projectId
+                    if (subprojectId != null) it[SalaryComponentsTable.subprojectId] = subprojectId
+                    it[SalaryComponentsTable.description] = description
+                    it[SalaryComponentsTable.commentFilter] = ""
+                    it[SalaryComponentsTable.workType] = null
+                    it[SalaryComponentsTable.pieceUnit] = "FIXED"
+                    it[SalaryComponentsTable.effectiveFrom] = monthStart
+                    it[SalaryComponentsTable.periodYear] = year
+                    it[SalaryComponentsTable.periodMonth] = month
+                    it[SalaryComponentsTable.renew] = false
+                    it[SalaryComponentsTable.isActive] = true
+                    it[SalaryComponentsTable.selfSubmitted] = true
+                }
+            }
+
+            call.respond(HttpStatusCode.Created, mapOf("id" to componentId.toString()))
         }
 
         // Получить компоненты зарплаты пользователя
@@ -516,7 +675,8 @@ internal fun Route.payrollRoutes() {
                             periodMonth = row[SalaryComponentsTable.periodMonth],
                             sourceComponentId = row[SalaryComponentsTable.sourceComponentId]?.toString(),
                             renew = row[SalaryComponentsTable.renew],
-                            isActive = row[SalaryComponentsTable.isActive]
+                            isActive = row[SalaryComponentsTable.isActive],
+                            selfSubmitted = row[SalaryComponentsTable.selfSubmitted]
                         )
                     }
             }
