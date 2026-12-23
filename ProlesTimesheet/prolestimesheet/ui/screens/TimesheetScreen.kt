@@ -682,15 +682,13 @@ fun TimesheetScreen(
                                 Text("Производство", fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center)
                             }
                         )
-                        FilterChip(
-                            modifier = Modifier.weight(1f),
-                            selected = isRoad,
-                            onClick = { isRoad = true },
-                            label = {
-                                Text("Дорога", fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center)
-                            }
-                        )
                     }
+                    FilterChip(
+                        modifier = Modifier.fillMaxWidth(),
+                        selected = isRoad,
+                        onClick = { isRoad = true },
+                        label = { Text("Дорога") }
+                    )
                     if (isRoad) {
                         Text(
                             "За эту дату будет начислена дневная ставка дороги.",
