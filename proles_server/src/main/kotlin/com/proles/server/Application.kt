@@ -551,16 +551,17 @@ fun Application.module() {
         chatRoutes()
         platformRoutes()
 
-        // 🆕 Раздача статики веб-клиента
-        staticFiles("/", File("web-client/dist")) {
-            // Never let the SPA index.html answer an unknown API URL.
-            // Otherwise an old/missing API route returns 200 text/html and mobile clients
-            // attempt to deserialize the frontend page as JSON.
-            filter { call ->
-                val requestPath = call.request.uri.substringBefore('?')
-                requestPath == "/api" || requestPath.startsWith("/api/")
+        // Unknown API paths must not fall through to the SPA index.html.
+        // More specific API routes registered above continue to handle valid endpoints.
+        route("/api/{...}") {
+            handle {
+                call.respond(HttpStatusCode.NotFound, "API endpoint not found")
             }
-            default("index.html") // SPA fallback applies only to frontend routes.
+        }
+
+        // 🆕 Раздача статики веб-клиента с SPA fallback для frontend-маршрутов.
+        staticFiles("/", File("web-client/dist")) {
+            default("index.html")
         }
     }
 }
