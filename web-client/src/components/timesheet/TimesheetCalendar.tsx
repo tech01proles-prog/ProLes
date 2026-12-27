@@ -18,6 +18,7 @@ export interface TimesheetCalendarDay {
 interface TimesheetCalendarProps {
   days: TimesheetCalendarDay[];
   onSelectDay: (day: TimesheetCalendarDay) => void;
+  onAddHours: (day: TimesheetCalendarDay) => void;
   onSelectEntry?: (
     entry: TimesheetCalendarEntry,
     day: TimesheetCalendarDay,
@@ -35,6 +36,7 @@ function formatHours(value: number) {
 export function TimesheetCalendar({
   days,
   onSelectDay,
+  onAddHours,
   onSelectEntry,
 }: TimesheetCalendarProps) {
   return (
@@ -66,7 +68,7 @@ export function TimesheetCalendar({
             <article
               key={day.key}
               className={[
-                'group relative min-h-24 border-b border-r border-slate-200 p-1 transition-colors sm:min-h-28 sm:p-2',
+                'group relative min-h-20 border-b border-r border-slate-200 p-1 transition-colors sm:min-h-20 sm:p-1.5',
                 'dark:border-slate-800',
                 day.currentMonth
                   ? 'bg-white hover:bg-slate-50/80 dark:bg-slate-900 dark:hover:bg-slate-800/50'
@@ -84,7 +86,7 @@ export function TimesheetCalendar({
               >
                 <span
                   className={[
-                    'flex h-7 w-7 items-center justify-center rounded-lg text-xs font-bold',
+                    'flex h-6 w-6 items-center justify-center rounded-lg text-xs font-bold',
                     day.today
                       ? 'bg-indigo-600 text-white'
                       : day.currentMonth
@@ -111,13 +113,13 @@ export function TimesheetCalendar({
                 )}
               </button>
 
-              <div className="mt-1 space-y-0.5 sm:space-y-1">
-                {day.entries.slice(0, 3).map((entry) => (
+              <div className="mt-0.5 space-y-0.5">
+                {day.entries.slice(0, 2).map((entry) => (
                   <button
                     key={entry.id}
                     type="button"
                     onClick={() => onSelectEntry?.(entry, day)}
-                    className="flex w-full items-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow dark:border-slate-700 dark:bg-slate-800 dark:hover:border-indigo-700"
+                    className="flex w-full min-w-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-1.5 py-1 text-left shadow-sm transition-colors hover:border-indigo-200 dark:border-slate-700 dark:bg-slate-800 dark:hover:border-indigo-700"
                   >
                     <span
                       className="h-2 w-2 shrink-0 rounded-full"
@@ -125,27 +127,27 @@ export function TimesheetCalendar({
                       aria-hidden="true"
                     />
 
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    <span className="min-w-0 flex-1 truncate text-[10px] font-medium text-slate-600 dark:text-slate-300">
                       {entry.projectName}
                     </span>
 
-                    <span className="shrink-0 text-[11px] font-bold tabular-nums text-slate-950 dark:text-white">
+                    <span className="shrink-0 text-[10px] font-bold tabular-nums text-slate-950 dark:text-white">
                       {formatHours(entry.hours)}
                     </span>
                   </button>
                 ))}
 
-                {day.entries.length > 3 && (
-                  <div className="px-2 pt-1 text-[10px] font-semibold text-slate-400">
-                    Ещё {day.entries.length - 3}
+                {day.entries.length > 2 && (
+                  <div className="px-1 pt-0.5 text-[10px] font-medium text-slate-400">
+                    +{day.entries.length - 2} ещё
                   </div>
                 )}
               </div>
 
               <button
                 type="button"
-                onClick={() => onSelectDay(day)}
-                className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-base text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 focus:opacity-100"
+                onClick={() => onAddHours(day)}
+                className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600 text-base font-semibold leading-none text-white opacity-80 shadow transition-opacity hover:opacity-100 group-hover:opacity-100 focus:opacity-100"
                 aria-label={`Добавить часы: ${day.dateLabel}`}
               >
                 +
