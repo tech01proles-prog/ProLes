@@ -938,34 +938,64 @@ export function AdminPage() {
                 <div className="w-12 text-center text-xs font-bold">➕</div>
                 <div className="w-12 text-center text-xs font-bold">✏️</div>
                 <div className="w-12 text-center text-xs font-bold">🗑</div>
+                <div className="w-12 text-center text-xs font-bold" title="Все права строки">Все</div>
               </div>
 
-              {rolePermissions.map(perm => (
-                <div key={perm.permission} className="flex items-center gap-2 py-2 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex-1 text-sm text-slate-900 dark:text-slate-100 pl-2 truncate">
-                    {PERMISSION_LABELS[perm.permission] || perm.permission}
-                  </div>
-                  {(['canView', 'canCreate', 'canEdit', 'canDelete'] as const).map(action => (
-                    <div key={action} className="w-12 flex justify-center">
+              {rolePermissions.map(perm => {
+                const allEnabled = perm.canView && perm.canCreate && perm.canEdit && perm.canDelete;
+                return (
+                  <div key={perm.permission} className="flex items-center gap-2 py-2 border-b border-slate-100 dark:border-slate-800">
+                    <div className="flex-1 text-sm text-slate-900 dark:text-slate-100 pl-2 truncate">
+                      {PERMISSION_LABELS[perm.permission] || perm.permission}
+                    </div>
+                    {(['canView', 'canCreate', 'canEdit', 'canDelete'] as const).map(action => (
+                      <div key={action} className="w-12 flex justify-center">
+                        <input
+                          type="checkbox"
+                          checked={perm[action]}
+                          onChange={() => {
+                            setRolePermissions(prev => prev.map(p =>
+                              p.permission === perm.permission ? { ...p, [action]: !p[action] } : p
+                            ));
+                          }}
+                          className="w-4 h-4 rounded accent-indigo-600"
+                        />
+                      </div>
+                    ))}
+                    <div className="w-12 flex justify-center" title="Включить или выключить все права этого раздела">
                       <input
                         type="checkbox"
-                        checked={perm[action]}
-                        onChange={() => {
+                        checked={allEnabled}
+                        onChange={event => {
+                          const checked = event.target.checked;
                           setRolePermissions(prev => prev.map(p =>
-                            p.permission === perm.permission ? { ...p, [action]: !p[action] } : p
+                            p.permission === perm.permission
+                              ? { ...p, canView: checked, canCreate: checked, canEdit: checked, canDelete: checked }
+                              : p
                           ));
                         }}
+                        aria-label={`Все права: ${PERMISSION_LABELS[perm.permission] || perm.permission}`}
                         className="w-4 h-4 rounded accent-indigo-600"
                       />
                     </div>
-                  ))}
-                </div>
-              ))}
+                  </div>
+                );
+              })}
 
               {/* Быстрые действия */}
               <div className="mt-4 flex gap-2">
-                <button onClick={() => setRolePermissions(prev => prev.map(p => ({ ...p, canView: true })))} className="btn-outline px-3 py-1.5 text-xs flex-1">Вкл. всё 👁</button>
-                <button onClick={() => setRolePermissions(prev => prev.map(p => ({ ...p, canView: false, canCreate: false, canEdit: false, canDelete: false })))} className="btn-outline px-3 py-1.5 text-xs flex-1">Выкл. всё</button>
+                <button
+                  onClick={() => setRolePermissions(prev => prev.map(p => ({ ...p, canView: true, canCreate: true, canEdit: true, canDelete: true })))}
+                  className="btn-outline px-3 py-1.5 text-xs flex-1"
+                >
+                  Вкл. всё
+                </button>
+                <button
+                  onClick={() => setRolePermissions(prev => prev.map(p => ({ ...p, canView: false, canCreate: false, canEdit: false, canDelete: false })))}
+                  className="btn-outline px-3 py-1.5 text-xs flex-1"
+                >
+                  Выкл. всё
+                </button>
               </div>
             </div>
 
