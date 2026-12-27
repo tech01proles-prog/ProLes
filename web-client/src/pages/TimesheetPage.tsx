@@ -586,73 +586,7 @@ function StandardTimesheetPage({
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <section className="relative overflow-hidden rounded-3xl bg-slate-950 p-6 text-white shadow-xl md:p-8 dark:bg-slate-900">
-        <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-indigo-500/30 blur-3xl" />
-
-        <div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <StatusBadge tone="violet" dot>
-              Выбранный день
-            </StatusBadge>
-
-            <h2 className="mt-4 text-2xl font-bold capitalize tracking-tight md:text-3xl">
-              {selectedDateLabel}
-            </h2>
-
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-slate-300">
-              <span>
-                Учтено: {formatHours(selectedDayTotal)}
-              </span>
-
-              {selectedIsDayOff && (
-                <span className="rounded-full bg-rose-500/15 px-2.5 py-1 text-rose-200">
-                  Выходной
-                </span>
-              )}
-
-              {selectedIsWeekend && (
-                <span className="rounded-full bg-white/10 px-2.5 py-1">
-                  Календарный выходной
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {selectedIsDayOff && selectedDayTotal === 0 && (
-              <button
-                type="button"
-                onClick={() => void removeDayOff()}
-                className="rounded-xl border border-rose-300/30 bg-rose-500/10 px-4 py-2.5 text-sm font-semibold text-rose-100 transition-colors hover:bg-rose-500/20"
-              >
-                Убрать выходной
-              </button>
-            )}
-
-            {!selectedIsDayOff &&
-              !selectedIsWeekend &&
-              selectedDayEntries.length === 0 && (
-                <button
-                  type="button"
-                  onClick={() => void addDayOff()}
-                  className="rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold transition-colors hover:bg-white/10"
-                >
-                  Отметить выходным
-                </button>
-              )}
-
-            <button
-              type="button"
-              onClick={() => openCreateEntry()}
-              className="rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-slate-950 shadow-lg transition-transform hover:-translate-y-0.5"
-            >
-              Добавить часы
-            </button>
-          </div>
-        </div>
-      </section>
-
+    <div className="mx-auto max-w-7xl space-y-3">
       {error && (
         <div
           role="alert"
@@ -679,13 +613,14 @@ function StandardTimesheetPage({
       />
 
       {view === 'calendar' ? (
-        <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="grid gap-3 2xl:grid-cols-[minmax(0,1fr)_300px]">
           <div>
             <TimesheetCalendar
               days={calendarDays}
               onSelectDay={(day) => {
                 setSelectedDate(day.key);
               }}
+              onAddHours={(day) => openCreateEntry(day.key)}
               onSelectEntry={(calendarEntry) => {
                 const card = entryCards.find(
                   (entry) => entry.id === calendarEntry.id,
@@ -697,9 +632,38 @@ function StandardTimesheetPage({
               }}
             />
 
-            <div className="space-y-3 md:hidden">
-              {selectedDayEntries.length === 0 ? (
-                <PageSection>
+            <div className="md:hidden">
+              <PageSection
+                title="Выбранный день"
+                description={selectedDateLabel}
+                action={
+                  <div className="flex items-center gap-2">
+                    {selectedIsDayOff && selectedDayTotal === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void removeDayOff()}
+                        className="rounded-lg border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
+                      >
+                        Убрать выходной
+                      </button>
+                    )}
+                    {!selectedIsDayOff && !selectedIsWeekend && selectedDayEntries.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={() => void addDayOff()}
+                        className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                      >
+                        Выходной
+                      </button>
+                    )}
+                    <StatusBadge tone={selectedDayTotal >= 8 ? 'success' : 'warning'}>
+                      {formatHours(selectedDayTotal)}
+                    </StatusBadge>
+                  </div>
+                }
+                contentClassName="space-y-3"
+              >
+                {selectedDayEntries.length === 0 ? (
                   <EmptyState
                     compact
                     title="За выбранный день записей нет"
@@ -714,25 +678,20 @@ function StandardTimesheetPage({
                       </button>
                     }
                   />
-                </PageSection>
-              ) : (
-                selectedDayEntries.map((entry) => {
-                  const card = entryCards.find(
-                    (item) => item.id === entry.id,
-                  );
-
-                  return card ? (
-                    <TimesheetEntryCard
-                      key={card.id}
-                      entry={card}
-                      onEdit={openEditEntry}
-                      onDelete={(item) =>
-                        void deleteEntry(item.id)
-                      }
-                    />
-                  ) : null;
-                })
-              )}
+                ) : (
+                  selectedDayEntries.map((entry) => {
+                    const card = entryCards.find((item) => item.id === entry.id);
+                    return card ? (
+                      <TimesheetEntryCard
+                        key={card.id}
+                        entry={card}
+                        onEdit={openEditEntry}
+                        onDelete={(item) => void deleteEntry(item.id)}
+                      />
+                    ) : null;
+                  })
+                )}
+              </PageSection>
             </div>
           </div>
 
@@ -740,16 +699,29 @@ function StandardTimesheetPage({
             title="Записи выбранного дня"
             description={selectedDateLabel}
             action={
-              <StatusBadge
-                tone={
-                  selectedDayTotal >= 8
-                    ? 'success'
-                    : 'warning'
-                }
-                dot
-              >
-                {formatHours(selectedDayTotal)}
-              </StatusBadge>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {selectedIsDayOff && selectedDayTotal === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void removeDayOff()}
+                    className="rounded-lg border border-rose-200 px-2 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300"
+                  >
+                    Убрать выходной
+                  </button>
+                )}
+                {!selectedIsDayOff && !selectedIsWeekend && selectedDayEntries.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void addDayOff()}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300"
+                  >
+                    Выходной
+                  </button>
+                )}
+                <StatusBadge tone={selectedDayTotal >= 8 ? 'success' : 'warning'} dot>
+                  {formatHours(selectedDayTotal)}
+                </StatusBadge>
+              </div>
             }
             contentClassName="space-y-3"
           >
