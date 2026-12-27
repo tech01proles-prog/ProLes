@@ -106,7 +106,7 @@ private fun Route.subprojectRoutes() {
             val session =
                 call.requirePlatformSession() ?: return@post
 
-            if (!session.canManageProjects()) {
+            if (!PermissionMiddleware.canCreate(session.id, Permission.PROJECTS)) {
                 return@post call.respond(HttpStatusCode.Forbidden)
             }
 
