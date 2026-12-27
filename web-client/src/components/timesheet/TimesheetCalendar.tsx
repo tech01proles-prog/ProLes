@@ -82,7 +82,7 @@ export function TimesheetCalendar({
                 type="button"
                 onClick={() => onSelectDay(day)}
                 className="flex w-full items-center justify-between rounded-lg p-1 text-left"
-                aria-label={`Добавить часы: ${day.dateLabel}`}
+                aria-label={`Выбрать дату: ${day.dateLabel}`}
               >
                 <span
                   className={[
