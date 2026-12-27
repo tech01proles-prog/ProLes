@@ -147,7 +147,7 @@ export function TimesheetCalendar({
               <button
                 type="button"
                 onClick={() => onAddHours(day)}
-                className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600 text-base font-semibold leading-none text-white opacity-80 shadow transition-opacity hover:opacity-100 group-hover:opacity-100 focus:opacity-100"
+                className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-md bg-indigo-600 text-base font-semibold leading-none text-white opacity-0 shadow transition-opacity group-hover:opacity-100 focus:opacity-100"
                 aria-label={`Добавить часы: ${day.dateLabel}`}
               >
                 +
