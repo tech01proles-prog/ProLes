@@ -31,6 +31,7 @@ import com.proles.server.config.TelegramService
 import com.proles.server.model.Permission
 import com.proles.server.services.PerDiemService
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import org.jetbrains.exposed.sql.SqlExpressionBuilder.eq
 import org.jetbrains.exposed.sql.and
 import org.jetbrains.exposed.sql.update
@@ -47,6 +48,14 @@ fun main() {
 }
 
 fun Application.module() {
+    val verificationMode = System.getenv("PROLES_VERIFY_MODE")
+        ?.equals("true", ignoreCase = true) == true
+    val backgroundServicesStarted = AtomicBoolean(false)
+
+    if (verificationMode) {
+        println("🧪 Verification mode: Telegram and background services are disabled")
+    }
+
     // 🔥 Инициализация Firebase Admin
     FirebaseService.init()
 
@@ -462,11 +471,11 @@ fun Application.module() {
     // polling и привязка по коду используют таблицы notification_preferences/telegram_links.
     TelegramService.init(
         token = System.getenv("TELEGRAM_BOT_TOKEN"),
-        chatId = System.getenv("TELEGRAM_CHAT_ID")
+        chatId = System.getenv("TELEGRAM_CHAT_ID"),
+        serviceEnabled = !verificationMode,
+        pollingEnabled = false
     )
 
-    // 📒 Запуск сервиса автоматического начисления суточных
-    PerDiemService.startScheduler()
 
     install(ContentNegotiation) {
         json(Json { ignoreUnknownKeys = true; encodeDefaults = true })
@@ -544,7 +553,27 @@ fun Application.module() {
         }
 
         get("/health") {
+            val databaseReady = runCatching {
+                transaction { exec("SELECT 1") }
+            }.isSuccess
+
+            if (!databaseReady) {
+                return@get call.respondText(
+                    "Database is not ready",
+                    status = HttpStatusCode.ServiceUnavailable
+                )
+            }
+
             call.respondText("{ \"status\": \"ok\", \"timestamp\": ${System.currentTimeMillis()} }")
+
+            // Start side-effecting background services only after the first
+            // successful readiness probe. The verification container never
+            // starts them, so it cannot poll Telegram or rewrite per-diem rows.
+            if (!verificationMode && backgroundServicesStarted.compareAndSet(false, true)) {
+                println("✅ Healthcheck passed: starting background services")
+                TelegramService.startPolling()
+                PerDiemService.startScheduler()
+            }
         }
         authRoutes()
         dataRoutes()
