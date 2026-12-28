@@ -7,7 +7,9 @@ import com.proles.server.data.ProjectsTable
 import com.proles.server.model.BusinessTripDto
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.DateTimeUnit
@@ -30,6 +32,7 @@ import org.jetbrains.exposed.sql.transactions.transaction
 import org.jetbrains.exposed.sql.update
 import java.time.Duration
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.days
 
 /**
@@ -42,6 +45,8 @@ import kotlin.time.Duration.Companion.days
  */
 object PerDiemService {
     private val tripJson = Json { ignoreUnknownKeys = true }
+    private val schedulerStarted = AtomicBoolean(false)
+    private val schedulerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private const val PER_DIEM_TYPE = "PER_DIEM"
     private const val PER_DIEM_EXTRA_TYPE = "PER_DIEM_EXTRA"
@@ -69,28 +74,35 @@ object PerDiemService {
     )
 
     fun startScheduler() {
-        println("⏰ PerDiemService: запуск планировщика...")
-        processPerDiems()
+        if (!schedulerStarted.compareAndSet(false, true)) {
+            println("ℹ️ PerDiemService: планировщик уже запущен")
+            return
+        }
 
-        CoroutineScope(Dispatchers.IO).launch {
-            val now = Clock.System.now()
-                .toLocalDateTime(TimeZone.currentSystemDefault())
-            val tomorrow = now.date.plus(1, DateTimeUnit.DAY)
-            val nextRun = LocalDateTime(tomorrow, LocalTime(0, 0, 0))
-            val delayMillis = Duration.between(
-                now.toJavaLocalDateTime(),
-                nextRun.toJavaLocalDateTime()
-            ).toMillis()
+        println("⏰ PerDiemService: планировщик запущен в фоновой IO-корутине")
+        schedulerScope.launch {
+            // Initial reconciliation must never block the HTTP readiness response.
+            processPerDiems()
 
-            println(
-                "⏰ PerDiemService: следующий запуск через " +
-                    "${delayMillis / 1000 / 60} мин (в $nextRun)"
-            )
-            delay(delayMillis.coerceAtLeast(0L))
+            while (isActive) {
+                val now = Clock.System.now()
+                    .toLocalDateTime(TimeZone.currentSystemDefault())
+                val tomorrow = now.date.plus(1, DateTimeUnit.DAY)
+                val nextRun = LocalDateTime(tomorrow, LocalTime(0, 0, 0))
+                val delayMillis = Duration.between(
+                    now.toJavaLocalDateTime(),
+                    nextRun.toJavaLocalDateTime()
+                ).toMillis()
 
-            while (true) {
-                processPerDiems()
-                delay(1.days.inWholeMilliseconds)
+                println(
+                    "⏰ PerDiemService: следующая сверка через " +
+                        "${delayMillis / 1000 / 60} мин (в $nextRun)"
+                )
+                delay(delayMillis.coerceAtLeast(1_000L))
+
+                if (isActive) {
+                    processPerDiems()
+                }
             }
         }
     }
