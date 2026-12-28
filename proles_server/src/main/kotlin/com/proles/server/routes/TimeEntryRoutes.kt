@@ -352,15 +352,6 @@ internal fun Route.timeEntryRoutes() {
                 )
             }
 
-            if (
-                userId != session.userId && !PermissionMiddleware.canEdit(session.userId, Permission.TIMESHEET_ALL)
-            ) {
-                return@put call.respond(
-                    HttpStatusCode.Forbidden,
-                    "Access denied"
-                )
-            }
-
             val result = try {
                 transaction {
                     if (
@@ -383,6 +374,19 @@ internal fun Route.timeEntryRoutes() {
                         .singleOrNull()
 
                     if (existing != null) {
+                        val existingUserId = existing[TimeEntriesTable.userId].value
+                        if (
+                            existingUserId != session.userId &&
+                            !PermissionMiddleware.canEdit(session.userId, Permission.TIMESHEET_ALL)
+                        ) {
+                            throw SecurityException("Access denied")
+                        }
+                        if (userId != existingUserId) {
+                            throw IllegalArgumentException(
+                                "Нельзя менять сотрудника в существующей записи рабочего времени"
+                            )
+                        }
+
                         TimeEntriesTable.update({
                             TimeEntriesTable.id eq entryId
                         }) {
@@ -408,6 +412,13 @@ internal fun Route.timeEntryRoutes() {
                             .single()
                             .let(::mapTimeEntry) to true
                     } else {
+                        if (
+                            userId != session.userId &&
+                            !PermissionMiddleware.canCreate(session.userId, Permission.TIMESHEET_ALL)
+                        ) {
+                            throw SecurityException("Access denied")
+                        }
+
                         TimeEntriesTable.insert {
                             it[id] = entryId
                             it[TimeEntriesTable.userId] = userId
@@ -436,6 +447,11 @@ internal fun Route.timeEntryRoutes() {
                             .let(::mapTimeEntry) to false
                     }
                 }
+            } catch (e: SecurityException) {
+                return@put call.respond(
+                    HttpStatusCode.Forbidden,
+                    e.message ?: "Access denied"
+                )
             } catch (e: IllegalArgumentException) {
                 return@put call.respond(
                     HttpStatusCode.BadRequest,
