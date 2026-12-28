@@ -29,33 +29,77 @@ echo -e "${GREEN}[1/3] Сборка Docker-образа...${NC}"
 docker compose build server
 
 echo -e "${GREEN}[2/3] Проверка во временном контейнере...${NC}"
-docker rm -f server-verify 2>/dev/null || true
-docker compose run -d --name server-verify -p 8081:8080 server
+docker rm -f server-verify >/dev/null 2>&1 || true
 
-echo -e "${YELLOW}   ⏳ Ожидание healthcheck...${NC}"
-RETRIES=0
-MAX_RETRIES=12
-until [ "$(docker inspect -f '{{.State.Health.Status}}' server-verify 2>/dev/null)" == "healthy" ]; do
-    sleep 5
-    RETRIES=$((RETRIES+1))
-    if [ $RETRIES -ge $MAX_RETRIES ]; then
-        echo -e "${RED}❌ Healthcheck failed!${NC}"
-        docker logs --tail 30 server-verify
-        docker rm -f server-verify
-        echo -e "${GREEN}✅ Старый сервер работает${NC}"
-        exit 1
-    fi
-    echo "   ... ($((RETRIES*5))с / 60с)"
-done
-echo -e "${GREEN}   ✅ Здоров!${NC}"
+cleanup_verify() {
+    docker rm -f server-verify >/dev/null 2>&1 || true
+}
+trap cleanup_verify EXIT
 
-echo -e "${GREEN}[3/3] Переключение...${NC}"
-docker compose stop server
-docker compose rm -f server
-docker compose up -d server
-docker rm -f server-verify
+# Проверочный экземпляр использует ту же БД для проверки подключения и миграций,
+# но не запускает Telegram polling и фоновые операции с суточными.
+docker compose run -d --no-deps \
+    --name server-verify \
+    --publish 127.0.0.1:18081:8080 \
+    --env PROLES_VERIFY_MODE=true \
+    server >/dev/null
 
-docker image prune -f
+VERIFY_TIMEOUT_SECONDS="${VERIFY_TIMEOUT_SECONDS:-240}"
+
+wait_for_healthy() {
+    local container="$1"
+    local timeout_seconds="$2"
+    local elapsed=0
+    local health_status
+    local running
+
+    while [ "$elapsed" -le "$timeout_seconds" ]; do
+        health_status=$(docker inspect -f '{{.State.Health.Status}}' "$container" 2>/dev/null || echo "missing")
+        running=$(docker inspect -f '{{.State.Running}}' "$container" 2>/dev/null || echo "false")
+
+        if [ "$health_status" = "healthy" ]; then
+            echo -e "${GREEN}   ✅ Контейнер $container прошёл healthcheck${NC}"
+            return 0
+        fi
+
+        if [ "$running" != "true" ] || [ "$health_status" = "unhealthy" ]; then
+            echo -e "${RED}❌ Контейнер $container остановился или стал unhealthy (status: $health_status)${NC}"
+            docker logs --tail 80 "$container" 2>/dev/null || true
+            return 1
+        fi
+
+        echo -e "${YELLOW}   ⏳ $container: $health_status ($elapsed/$timeout_seconds сек.)${NC}"
+        sleep 5
+        elapsed=$((elapsed + 5))
+    done
+
+    echo -e "${RED}❌ Истекло время ожидания healthcheck для $container${NC}"
+    docker logs --tail 80 "$container" 2>/dev/null || true
+    return 1
+}
+
+if ! wait_for_healthy server-verify "$VERIFY_TIMEOUT_SECONDS"; then
+    echo -e "${GREEN}✅ Рабочий сервер не затронут и продолжает работать${NC}"
+    exit 1
+fi
+
+docker rm -f server-verify >/dev/null 2>&1 || true
+trap - EXIT
+
+echo -e "${GREEN}[3/3] Переключение на проверенный образ...${NC}"
+docker compose up -d --no-deps --force-recreate server
+
+SERVER_CONTAINER_ID=$(docker compose ps -q server)
+if [ -z "$SERVER_CONTAINER_ID" ]; then
+    echo -e "${RED}❌ Не удалось получить ID нового сервера${NC}"
+    exit 1
+fi
+
+if ! wait_for_healthy "$SERVER_CONTAINER_ID" "$VERIFY_TIMEOUT_SECONDS"; then
+    echo -e "${RED}❌ Новый сервер запущен, но не прошёл healthcheck. Проверьте логи контейнера.${NC}"
+    exit 1
+fi
+
 
 echo ""
 echo -e "${GREEN}╔══════════════════════════════════════════╗${NC}"
