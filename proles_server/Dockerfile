@@ -46,7 +46,7 @@ EXPOSE 8080
 
 ENV JAVA_OPTS="-Xmx1g -XX:MaxMetaspaceSize=512m -XX:+UseG1GC"
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=5 \
     CMD curl -f http://localhost:8080/health || exit 1
 
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar"]
