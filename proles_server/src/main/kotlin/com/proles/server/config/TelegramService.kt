@@ -17,6 +17,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 
@@ -99,18 +100,41 @@ object TelegramService {
         throw lastError ?: IllegalStateException("Telegram HTTP request failed")
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pollingStarted = AtomicBoolean(false)
 
-    fun init(token: String?, legacyChatId: String? = null, chatId: String? = legacyChatId) {
+    fun init(
+        token: String?,
+        legacyChatId: String? = null,
+        chatId: String? = legacyChatId,
+        serviceEnabled: Boolean = true,
+        pollingEnabled: Boolean = true
+    ) {
         println("🔎 [Telegram] init: tokenPresent=${!token.isNullOrBlank()}, apiBaseUrl=$apiBaseUrl, proxyConfigured=${telegramProxySelector() != null}")
+
+        enabled = false
+        botToken = null
+        systemChatId = null
+
         if (token.isNullOrBlank()) {
             println("⚠️ [Telegram] TELEGRAM_BOT_TOKEN не задан. Telegram отключен.")
             return
         }
+
         botToken = token
         systemChatId = chatId?.trim()?.takeIf { it.isNotBlank() }
-        enabled = true
-        println("✅ [Telegram] Bot инициализирован, token=${maskedBotToken()}, systemChatConfigured=${systemChatId != null}, polling запускается")
-        startPolling()
+        enabled = serviceEnabled
+
+        if (!serviceEnabled) {
+            println("🧪 [Telegram] Telegram полностью отключен в проверочном контейнере")
+            return
+        }
+
+        println("✅ [Telegram] Bot инициализирован, token=${maskedBotToken()}, systemChatConfigured=${systemChatId != null}")
+        if (pollingEnabled) {
+            startPolling()
+        } else {
+            println("ℹ️ [Telegram] polling отложен до успешного healthcheck")
+        }
         if (!chatId.isNullOrBlank()) println("ℹ️ [Telegram] TELEGRAM_CHAT_ID используется только для обратной совместимости")
     }
 
@@ -252,7 +276,16 @@ object TelegramService {
         if (notes.isNotBlank()) appendLine("<i>📝 ${NotificationService.escapeTelegram(notes)}</i>")
     }.trim()
 
-    private fun startPolling() {
+    fun startPolling() {
+        if (!enabled || botToken.isNullOrBlank()) {
+            println("ℹ️ [Telegram] polling не запущен: сервис отключен")
+            return
+        }
+        if (!pollingStarted.compareAndSet(false, true)) {
+            println("ℹ️ [Telegram] polling уже запущен")
+            return
+        }
+
         println("🔄 [Telegram] startPolling() вызван")
         scope.launch {
             var offset = 0L
