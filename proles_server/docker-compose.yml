@@ -45,6 +45,7 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD}
       - EMAIL_FROM=${EMAIL_FROM}
       - PROLES_WEB_URL=${PROLES_WEB_URL:-}
+      - PROLES_VERIFY_MODE=${PROLES_VERIFY_MODE:-false}
     depends_on:
       db:
         condition: service_healthy
@@ -62,7 +63,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 60s
 
 volumes:
   pgdata:
