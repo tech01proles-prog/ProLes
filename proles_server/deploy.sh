@@ -40,7 +40,6 @@ trap cleanup_verify EXIT
 # но не запускает Telegram polling и фоновые операции с суточными.
 docker compose run -d --no-deps \
     --name server-verify \
-    --publish 127.0.0.1:18081:8080 \
     --env PROLES_VERIFY_MODE=true \
     server >/dev/null
 
