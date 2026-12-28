@@ -33,7 +33,6 @@ import org.jetbrains.exposed.sql.update
 import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.time.Duration.Companion.days
 
 /**
  * Сверяет автоматически созданные суточные со всеми командировками.
