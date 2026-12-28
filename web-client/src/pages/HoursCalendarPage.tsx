@@ -2,7 +2,10 @@ import { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api from '../api/client';
 import type { TimeEntryDto, UserDto, ProjectDto, DayOffDto } from '../types';
-import { formatDate, monthName } from '../lib/utils';
+import { formatDate, generateUUID, monthName } from '../lib/utils';
+import { usePermissions } from '../hooks/usePermissions';
+import { Modal } from '../components/ui';
+import { TimesheetEntryForm, type TimesheetEntryFormValue } from '../components/timesheet';
 
 // Стабильный цвет для сотрудника, чтобы его легко было узнавать в календаре.
 const USER_COLORS = [
@@ -27,6 +30,14 @@ export function HoursCalendarPage() {
   const [projects, setProjects] = useState<ProjectDto[]>([]);
   const [dayOffs, setDayOffs] = useState<DayOffDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const { can, loading: permissionsLoading } = usePermissions();
+  const isSuperAdmin = !permissionsLoading && can('permissions', 'delete');
+
+  const [entryModalOpen, setEntryModalOpen] = useState(false);
+  const [editingEntry, setEditingEntry] = useState<TimeEntryDto | null>(null);
+  const [entryUserId, setEntryUserId] = useState('');
+  const [savingEntry, setSavingEntry] = useState(false);
+  const [entryError, setEntryError] = useState('');
 
   const today = new Date();
   const todayString = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
@@ -135,7 +146,96 @@ export function HoursCalendarPage() {
     setSelectedProjectIds(new Set());
   };
 
-  if (loading) {
+  const refreshEntries = async () => {
+    const { data } = await api.get<TimeEntryDto[]>('/entries/all');
+    setEntries(data);
+  };
+
+  const openCreateEntry = () => {
+    setEditingEntry(null);
+    setEntryUserId(selectedUserId);
+    setEntryError('');
+    setEntryModalOpen(true);
+  };
+
+  const openEditEntry = (entry: TimeEntryDto) => {
+    setEditingEntry(entry);
+    setEntryUserId(entry.userId);
+    setEntryError('');
+    setEntryModalOpen(true);
+  };
+
+  const closeEntryModal = () => {
+    if (savingEntry) return;
+    setEntryModalOpen(false);
+    setEditingEntry(null);
+    setEntryUserId('');
+    setEntryError('');
+  };
+
+  const saveEntry = async (value: TimesheetEntryFormValue) => {
+    if (!entryUserId) {
+      setEntryError('Выберите сотрудника, за которого вносится запись.');
+      return;
+    }
+
+    const project = projects.find(item => item.id === value.projectId);
+    const payload = {
+      id: editingEntry?.id || generateUUID(),
+      userId: entryUserId,
+      projectId: value.projectId,
+      subprojectId: value.subprojectId || null,
+      projectName: project?.name || '',
+      date: value.date,
+      hours: Number(value.hours),
+      country: value.country,
+      comment: value.description,
+      workType: value.workType,
+      isRoad: value.isRoad,
+      synced: false,
+    };
+
+    setSavingEntry(true);
+    setEntryError('');
+    try {
+      if (editingEntry) {
+        await api.put('/entries', payload);
+      } else {
+        await api.post('/entries', payload);
+      }
+      await refreshEntries();
+      setEntryModalOpen(false);
+      setEditingEntry(null);
+      setEntryUserId('');
+    } catch (error: any) {
+      console.error('Не удалось сохранить часы сотрудника:', error);
+      setEntryError(
+        typeof error?.response?.data === 'string'
+          ? error.response.data
+          : 'Не удалось сохранить запись рабочего времени.'
+      );
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+
+  const deleteEntry = async (entry: TimeEntryDto) => {
+    const employeeName = users.find(item => item.id === entry.userId)?.name || 'сотрудника';
+    if (!window.confirm('Удалить запись ' + employeeName + ' от ' + formatDate(entry.date) + ' (' + entry.hours + ' ч)?')) return;
+    try {
+      await api.delete('/entries', { params: { entryId: entry.id } });
+      setEntries(current => current.filter(item => item.id !== entry.id));
+    } catch (error: any) {
+      console.error('Не удалось удалить запись рабочего времени:', error);
+      window.alert(
+        typeof error?.response?.data === 'string'
+          ? error.response.data
+          : 'Не удалось удалить запись.'
+      );
+    }
+  };
+
+  if (loading || permissionsLoading) {
     return <div className="flex justify-center py-20"><div className="animate-spin text-3xl">⏳</div></div>;
   }
 
@@ -291,9 +391,20 @@ export function HoursCalendarPage() {
             <h2 className="text-lg font-bold capitalize text-slate-900 dark:text-slate-100">{selectedDateLabel}</h2>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{selectedDateEntries.length} записей · {selectedDateHours.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} часов</p>
           </div>
-          <span className="w-fit rounded-xl bg-blue-100 px-3 py-1.5 text-sm font-black text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
-            {selectedDateHours.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ч
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="w-fit rounded-xl bg-blue-100 px-3 py-1.5 text-sm font-black text-blue-800 dark:bg-blue-900/60 dark:text-blue-200">
+              {selectedDateHours.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ч
+            </span>
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={openCreateEntry}
+                className="rounded-xl bg-indigo-600 px-3 py-1.5 text-sm font-bold text-white shadow-sm transition hover:bg-indigo-700"
+              >
+                ＋ Добавить часы
+              </button>
+            )}
+          </div>
         </div>
         <div className="space-y-2 p-3 sm:p-5">
           {selectedDateEntries.length === 0 && selectedDateDayOffs.length === 0 ? (
@@ -311,11 +422,22 @@ export function HoursCalendarPage() {
                   <div key={entry.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-slate-100 bg-white p-3 transition hover:border-blue-200 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-blue-900 sm:gap-4">
                     <span className="h-10 w-1.5 flex-shrink-0 rounded-full" style={{ backgroundColor: getUserColor(entry.userId) }} />
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{projectName}</div>
+                      <div className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{projectName}{entry.subprojectName ? ' / ' + entry.subprojectName : ''}</div>
                       <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">{employee?.name || 'Неизвестный сотрудник'}</div>
-                      {entry.comment && <div className="mt-1 truncate text-xs italic text-slate-400 dark:text-slate-500">{entry.comment}</div>}
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-400 dark:text-slate-500">
+                        {entry.isRoad ? 'Дорога' : entry.workType === 'SHOREMONTAGE' ? 'Шефмонтаж' : entry.workType === 'PRODUCTION' ? 'Производство' : ''}
+                        {entry.comment && <span className="truncate italic">{entry.comment}</span>}
+                      </div>
                     </div>
-                    <div className="flex-shrink-0 rounded-lg bg-blue-50 px-3 py-2 text-sm font-black tabular-nums text-blue-800 dark:bg-blue-950/40 dark:text-blue-300">{entry.hours.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ч</div>
+                    <div className="flex flex-shrink-0 items-center gap-2">
+                      <div className="rounded-lg bg-blue-50 px-3 py-2 text-sm font-black tabular-nums text-blue-800 dark:bg-blue-950/40 dark:text-blue-300">{entry.hours.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ч</div>
+                      {isSuperAdmin && (
+                        <div className="flex items-center gap-1">
+                          <button type="button" onClick={() => openEditEntry(entry)} className="rounded-lg border border-indigo-200 px-2.5 py-2 text-xs font-bold text-indigo-700 transition hover:bg-indigo-50 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950/40" title="Редактировать запись">Изменить</button>
+                          <button type="button" onClick={() => void deleteEntry(entry)} className="rounded-lg border border-rose-200 px-2.5 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/40" title="Удалить запись">Удалить</button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -333,6 +455,59 @@ export function HoursCalendarPage() {
         </div>
       </section>
 
+      {isSuperAdmin && (
+        <Modal
+          open={entryModalOpen}
+          title={editingEntry ? 'Редактирование часов сотрудника' : 'Добавление часов сотруднику'}
+          description={editingEntry ? 'Измените запись рабочего времени выбранного сотрудника.' : 'Выберите сотрудника и заполните запись за нужную дату.'}
+          size="lg"
+          onClose={closeEntryModal}
+        >
+          {!editingEntry && (
+            <label className="mb-5 block">
+              <span className="text-sm font-semibold text-slate-700 dark:text-slate-200">Сотрудник</span>
+              <select
+                value={entryUserId}
+                onChange={event => setEntryUserId(event.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-950 outline-none focus:border-indigo-500 focus:ring-4 focus:ring-indigo-500/10 dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+              >
+                <option value="">Выберите сотрудника</option>
+                {users.slice().sort((a, b) => a.name.localeCompare(b.name, 'ru')).map(item => (
+                  <option key={item.id} value={item.id}>{item.name}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          {editingEntry && (
+            <div className="mb-5 rounded-xl bg-slate-50 px-3 py-2.5 text-sm font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              Сотрудник: {users.find(item => item.id === editingEntry.userId)?.name || 'Неизвестный сотрудник'}
+            </div>
+          )}
+          {entryError && (
+            <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
+              {entryError}
+            </div>
+          )}
+          <TimesheetEntryForm
+            projects={projects.filter(project => project.isActive).map(project => ({ id: project.id, name: project.name }))}
+            subprojects={projects.flatMap(project => (project.subprojects || []).filter(subproject => subproject.isActive).map(subproject => ({ id: subproject.id, projectId: project.id, name: subproject.name })))}
+            initialValue={{
+              projectId: editingEntry?.projectId || '',
+              subprojectId: editingEntry?.subprojectId || '',
+              date: editingEntry?.date || selectedDate,
+              hours: editingEntry ? String(editingEntry.hours) : '',
+              description: editingEntry?.comment || '',
+              country: editingEntry?.country || 'BY',
+              workType: editingEntry?.workType || 'PRODUCTION',
+              isRoad: Boolean(editingEntry?.isRoad),
+            }}
+            submitting={savingEntry}
+            submitLabel={editingEntry ? 'Сохранить изменения' : 'Добавить часы'}
+            onCancel={closeEntryModal}
+            onSubmit={saveEntry}
+          />
+        </Modal>
+      )}
     </div>
   );
 }
