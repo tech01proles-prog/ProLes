@@ -87,11 +87,16 @@ docker rm -f server-verify >/dev/null 2>&1 || true
 trap - EXIT
 
 echo -e "${GREEN}[3/3] Переключение на проверенный образ...${NC}"
-docker compose up -d --no-deps --force-recreate server
+if ! docker compose up -d --no-deps --force-recreate server; then
+    echo -e "${RED}❌ Не удалось запустить новый контейнер${NC}"
+    docker compose logs --tail 100 server 2>/dev/null || true
+    exit 1
+fi
 
-SERVER_CONTAINER_ID=$(docker compose ps -q server)
+SERVER_CONTAINER_ID=$(docker compose ps -a -q server)
 if [ -z "$SERVER_CONTAINER_ID" ]; then
     echo -e "${RED}❌ Не удалось получить ID нового сервера${NC}"
+    docker compose ps -a server 2>/dev/null || true
     exit 1
 fi
 
